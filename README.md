@@ -1,8 +1,10 @@
 # 离线视频字幕
 
-[下载 1.1.2 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.2/Hibiki-1.1.2.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.1.3 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.3/Hibiki-1.1.3.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
 
-离线将日语、英语视频转为同名简体中文 SRT。1.1.2 的安装包为 52.24 MB，不含权重。先安装 APK，点首页「离线模型」，分别选择下列文件导入。ZIP 不要解压。导入后可以删除下载目录里的副本。应用无网络权限，下载按钮调用浏览器。
+离线将日语、英语视频转为同名简体中文 SRT。1.1.3 首页选择日语或英语，点「一键下载」。仅此操作会联网，从 GitHub 下载缺少的识别和翻译模型，边接收边校验，自动导入。请保持应用在前台。中断后已完成的模型保留，未完成的文件下次从头下载。两个语言共用翻译模型，已有自带翻译模型时跳过 Hy-MT3。完成后可以断网使用，无需登录或联网验证。
+
+手动导入可点「离线模型」再点对应文件。ZIP 不要解压。下方使用 1.1.2 发布的相同权重。
 
 | 文件 | 用途 |
 |---|---|

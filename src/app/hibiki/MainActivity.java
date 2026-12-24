@@ -98,6 +98,7 @@ public final class MainActivity extends Activity {
         primary.setOnClickListener(v->{
             Thread t=Models.worker;
             if(t!=null){Models.cancel();refresh();return;}
+            if(Job.state==Job.IDLE&&ModelDownload.needed(this,english)>0){download();return;}
             switch(Job.state){
                 case Job.RUN: Job.cancel();refresh();break;
                 case Job.READY: pick(TREE);break;
@@ -127,19 +128,21 @@ public final class MainActivity extends Activity {
         }catch(Exception e){say("无法读取分享的文件，请直接选择视频。");}
     }
     boolean valid(Uri u){return u!=null&&"content".equals(u.getScheme())&&!TextUtils.isEmpty(u.getAuthority());}
+    void download(){
+        if(busy()||Job.state==Job.READY)return;
+        ModelDownload.start(this,english);refresh();
+    }
     void options(){
         if(busy()||Job.state==Job.READY)return;
         boolean active=Models.active(this);
         String[] items={"日语识别 · ASR-ja.zip","英语识别 · ASR-en.zip","翻译 · Hy-MT3.gguf","自带翻译模型 · GGUF"};
         for(int i=0;i<3;i++)items[i]+=HaasFiles.pack(i).ready(this)?"  ✓":"";
         if(active)items[3]+="  ✓";
-        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("离线模型")
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("离线模型 · 点文件手动导入")
             .setItems(items,(d,i)->pick(i==3?MODEL:5+i))
-            .setNegativeButton("关闭",null)
-            .setPositiveButton("下载模型",(d,w)->{
-                try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2")));}
-                catch(Exception e){say("请在浏览器打开 GitHub 发布页。");}
-            });
+            .setNegativeButton("关闭",null);
+        long bytes=ModelDownload.needed(this,english);
+        if(bytes>0)dialog.setPositiveButton(ModelDownload.button(bytes),(d,w)->download());
         if(active)dialog.setNeutralButton("移除自带模型",(d,w)->new AlertDialog.Builder(this)
             .setMessage("移除导入的 GGUF 副本？原文件会保留。").setNegativeButton("取消",null)
             .setPositiveButton("移除",(x,y)->{if(!busy()){Models.reset(this);last=-1;refresh();}}).show());
@@ -210,7 +213,7 @@ public final class MainActivity extends Activity {
     void confirm(){
         if(!started||selected==null||display==null||busy()||Job.state==Job.READY)return;
         if(!HaasFiles.pack(english?1:0).ready(this)||(!Models.active(this)&&!HaasFiles.pack(2).ready(this))){
-            say("请先导入所选语言的识别包和一个翻译模型。");options();return;
+            say("请下载或手动导入所需模型。");options();return;
         }
         Uri u=selected;
         String source=display;
@@ -285,7 +288,7 @@ public final class MainActivity extends Activity {
         if(review!=null)review.setVisibility(checking?View.VISIBLE:View.GONE);
         if(importing!=null){
             last=-1;model.setVisibility(View.GONE);secondary.setVisibility(View.GONE);
-            description.setClickable(false);description.setContentDescription(null);title.setText("导入离线模型");description.setText(Models.status);
+            description.setClickable(false);description.setContentDescription(null);title.setText(importing.getName().equals("model-download")?"下载并导入模型":"导入离线模型");description.setText(Models.status);
             primary.setText("取消");primary.setVisibility(View.VISIBLE);primary.setEnabled(!importing.isInterrupted());
             bar.setVisibility(View.VISIBLE);bar.setIndeterminate(true);hint.setVisibility(View.VISIBLE);
             hint.setText(importing.isInterrupted()?"正在取消":"验证完成前，原模型仍然可用。");
@@ -302,13 +305,14 @@ public final class MainActivity extends Activity {
         if(s!=last){
             last=s;
             model.setVisibility(running||ready||writing?View.GONE:View.VISIBLE);
-            model.setText("离线模型  ·  "+(HaasFiles.pack(english?1:0).ready(this)&&(Models.active(this)||HaasFiles.pack(2).ready(this))?"已就绪":"导入模型"));
+            model.setText("离线模型  ·  "+(HaasFiles.pack(english?1:0).ready(this)&&(Models.active(this)||HaasFiles.pack(2).ready(this))?"已就绪":"手动导入"));
             title.setText(running?"生成字幕中":ready?"字幕已生成":saved?"字幕已保存":writing?"正在保存":s==Job.ERROR?"未生成字幕":getString(R.string.app_name));
             bar.setVisibility(running?View.VISIBLE:View.GONE);
             primary.setVisibility(writing?View.GONE:View.VISIBLE);
             secondary.setVisibility(ready||saved?View.VISIBLE:View.GONE);
             secondary.setText(ready?"另存为":"另存一份");
-            primary.setText(ready?"选择保存文件夹":running?"取消":s==Job.IDLE?"选择视频":"选择其他视频");
+            long bytes=s==Job.IDLE?ModelDownload.needed(this,english):0;
+            primary.setText(bytes>0?ModelDownload.button(bytes):ready?"选择保存文件夹":running?"取消":s==Job.IDLE?"选择视频":"选择其他视频");
             primary.setEnabled(true);
         }
         String name=Job.name;
@@ -319,7 +323,7 @@ public final class MainActivity extends Activity {
         String text=selectable?language+"音轨 ▾   →   中文字幕":name;
         description.setContentDescription(selectable?"切换音轨语言，当前"+language:null);
         if(!TextUtils.equals(description.getText(),text))description.setText(text);
-        String info=s==Job.IDLE?"全程离线  ·  生成同名 SRT 文件":s==Job.ERROR?Job.msg:saved?name+" · "+Job.msg:Job.msg;
+        String info=s==Job.IDLE?(ModelDownload.needed(this,english)>0?"仅下载模型时联网 · 建议使用 Wi-Fi":"全程离线  ·  生成同名 SRT 文件"):s==Job.ERROR?Job.msg:saved?name+" · "+Job.msg:Job.msg;
         if(running){
             int p=Job.progress;
             bar.setIndeterminate(p<0);

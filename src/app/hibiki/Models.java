@@ -13,8 +13,8 @@ final class Models {
     private static final long RESERVE=128L<<20;
     private static final Pattern KANA=Pattern.compile("[ぁ-ゖァ-ヺ]");
     static volatile Thread worker;
-    private static volatile CancellationSignal signal;
-    private static volatile InputStream opened;
+    static volatile CancellationSignal signal;
+    static volatile InputStream opened;
     static void cancel(){
         Thread t=worker;
         if(t==null)return;
