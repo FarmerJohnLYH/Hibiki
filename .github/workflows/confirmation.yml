@@ -1,14 +1,6 @@
 name: Android confirmation tests
 on:
   workflow_dispatch:
-  push:
-    branches: ['ui/confirm-video-1.1.1']
-    paths:
-      - 'src/**'
-      - 'res/**'
-      - 'AndroidManifest.xml'
-      - 'tests/robolectric/**'
-      - '.github/workflows/confirmation.yml'
 permissions:
   contents: read
 jobs:

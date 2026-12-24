@@ -1,4 +1,4 @@
-name: Isolated Android regression checks
+name: Verify sharing and Android regressions
 on:
   push:
     branches: ['ui/confirm-video-1.1.1']

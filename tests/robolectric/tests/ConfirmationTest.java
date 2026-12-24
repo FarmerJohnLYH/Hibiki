@@ -100,7 +100,9 @@ public class ConfirmationTest {
         try(ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class,share).setup()){
             MainActivity a=c.get();FlowTest.awaitFile(a);
             assertEquals(VIDEO,a.selected);assertNull(sent());
-            a.onNewIntent(new Intent(Intent.ACTION_SEND).setClipData(ClipData.newRawUri("file",OTHER)));
+            Intent next=new Intent(Intent.ACTION_SEND);
+            next.setClipData(ClipData.newRawUri("file",OTHER));
+            a.onNewIntent(next);
             FlowTest.awaitFile(a);assertEquals(OTHER,a.selected);assertNull(sent());
             assertEquals("替换.srt",a.review.output.getText().toString());
             assertEquals(Job.IDLE,Job.state);
