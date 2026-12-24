@@ -1,0 +1,110 @@
+name: Package verified Android 1.1.1
+on:
+  push:
+    branches: [release/android-confirmation-111]
+    paths: [.github/workflows/package-confirmation.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency: hibiki-release-111
+jobs:
+  package:
+    if: github.repository == 'FarmerJohnLYH/Hibiki' && github.ref == 'refs/heads/release/android-confirmation-111'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      SOURCE: 20a9655a6d4c6310f9c6eccfb717f5a4b884e3c8
+      APK: Hibiki-1.1.1.apk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 20a9655a6d4c6310f9c6eccfb717f5a4b884e3c8
+          persist-credentials: false
+      - name: Verify app sources against the tested revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51554208249" --jq .head_sha)" = "6552af929da3ae5fdcb3f49cc15a37492608d8ec"
+          gh api "repos/$GITHUB_REPOSITORY/git/trees/6552af929da3ae5fdcb3f49cc15a37492608d8ec" > "$RUNNER_TEMP/tree"
+          for path in AndroidManifest.xml src res assets libs native inputs.sha256 package_android.py build.sh; do
+            test "$(jq -r --arg p "$path" '.tree[]|select(.path==$p)|.sha' "$RUNNER_TEMP/tree")" = "$(git rev-parse "HEAD:$path")"
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-apk-111
+          path: out
+          github-token: ${{ github.token }}
+          run-id: 51554208249
+      - name: Validate signed APK, models, layout and identity
+        run: |
+          set -euo pipefail
+          test "$(cat out/SHA256SUMS.txt)" = "5b5d69bf97d02706bc381794bdbabb5b3db7f2df741e0cac576d5cf4f36c3ec0  $APK"
+          echo "5b5d69bf97d02706bc381794bdbabb5b3db7f2df741e0cac576d5cf4f36c3ec0  out/$APK" | sha256sum -c -
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$bt/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          "$bt/apksigner" verify --verbose --print-certs "out/$APK" | tee "$RUNNER_TEMP/certs"
+          sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs" | grep -Ex '[[:xdigit:]]{64}' > "$RUNNER_TEMP/cert"
+          "$bt/zipalign" -c -P 16 32 "out/$APK"
+          "$bt/aapt" dump badging "out/$APK" > "$RUNNER_TEMP/badging"
+          grep -F "name='app.hibiki' versionCode='8' versionName='1.1.1'" "$RUNNER_TEMP/badging"
+          python3 - <<'PY'
+          import hashlib, os, zipfile, pathlib
+          with zipfile.ZipFile("out/"+os.environ["APK"]) as z:
+              for line in pathlib.Path("inputs.sha256").read_text().splitlines():
+                  expected, path = line.split("  ", 1)
+                  if not path.startswith(("native/out/", "assets/")):continue
+                  with z.open(path.replace("native/out/", "lib/")) as f:
+                      assert hashlib.file_digest(f, "sha256").hexdigest()==expected, path
+                  print("verified",path)
+          PY
+      - name: Create a draft and publish only after GitHub verifies both digests
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd out
+          ep="repos/$GITHUB_REPOSITORY/releases"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          **安装前请留意签名变更**。本版仍用 `app.hibiki`，已装 1.1 或 1.1.0 时，请先导出未保存的字幕、保留自备 GGUF 原文件，再卸载旧版并安装 1.1.1。卸载会清除草稿、设置和应用内模型副本。首次安装可直接下载安装包。本次使用一次性签名，后续版本也需重新安装。
+
+          [下载 Hibiki-1.1.1.apk](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.1/Hibiki-1.1.1.apk) · [SHA-256 校验文件](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.1/SHA256SUMS.txt)
+
+          - 选取视频或接收分享后先确认。可查看文件名、时长和同名 SRT，切换日语或英语，或更换视频。点击「生成字幕」才会启动任务。
+          - 取消更换保留原选择，旋转屏幕后可继续确认。生成时阻止重复启动，并保护未保存的字幕。
+          - 约 2.13 GB，Android 8.0 及以上，支持 arm64-v8a、x86_64。内置日英识别和 Hy-MT3 1.8B 翻译模型，运行无需联网。模型与 1.1.0 相同。尚未完成实体手机验收。
+
+          Android 15 x86_64 模拟器通过安装、选片、分享、切换语言、取消更换及无音轨提示测试。Robolectric 通过 53 项，受依赖限流影响另有 32 项未完成。
+
+          [查看确认页](https://github.com/FarmerJohnLYH/Hibiki/blob/v1.1.1/docs/Confirmation-api35.png) · [验证范围与复测](https://github.com/FarmerJohnLYH/Hibiki/blob/v1.1.1/docs/1.1.1.md)
+          NOTES
+          printf '\nAPK SHA-256 `%s`\n\n签名证书 SHA-256 `%s`\n' "$(cut -d ' ' -f1 SHA256SUMS.txt)" "$(cat "$RUNNER_TEMP/cert")" >> "$RUNNER_TEMP/notes.md"
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$SOURCE"
+          rid=$(gh api -X POST "$ep" -f tag_name=v1.1.1 -f target_commitish="$SOURCE" -f name='离线视频字幕 1.1.1 · 选片确认' -F draft=true -F prerelease=false -F "body=@$RUNNER_TEMP/notes.md" --jq .id)
+          test -n "$rid"
+          echo "Draft id=$rid"
+          for fn in "$APK" SHA256SUMS.txt; do
+            mime=text/plain
+            if [[ $fn == "$APK" ]]; then mime=application/vnd.android.package-archive; fi
+            curl -fsS --max-time 600 --http1.1 -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: $mime" -H "Expect:" --upload-file "$fn" \
+              "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$rid/assets?name=$fn" -o "$RUNNER_TEMP/response"
+            jq '{id,state,size,digest}' "$RUNNER_TEMP/response"
+            test "$(jq -r .state "$RUNNER_TEMP/response")" = uploaded
+            test "$(jq -r .size "$RUNNER_TEMP/response")" = "$(stat -c%s "$fn")"
+            test "$(jq -r .digest "$RUNNER_TEMP/response")" = "sha256:$(sha256sum "$fn" | cut -d ' ' -f1)"
+          done
+          gh api -X PATCH "$ep/$rid" -F draft=false -F prerelease=false -f make_latest=true --jq .html_url
+      - name: Verify anonymous public downloads
+        run: |
+          set -euo pipefail
+          cd out
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/v1.1.1"
+          curl -fsSL --retry 3 "$url/SHA256SUMS.txt" | cmp - SHA256SUMS.txt
+          curl -fsSL --retry 2 --max-time 360 "$url/$APK" -o "$RUNNER_TEMP/$APK"
+          (cd "$RUNNER_TEMP"; sha256sum -c "$GITHUB_WORKSPACE/out/SHA256SUMS.txt")
+          echo "Public downloads OK"
