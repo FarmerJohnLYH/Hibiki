@@ -1,7 +1,7 @@
 name: Model download and offline subtitle test
 on:
   push:
-    branches: [disabled-original-build]
+    branches: [release/download113]
 permissions:
   contents: write
 jobs:
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cdd5008c6d3f889ddb225b0c44e796dcb25083fe
+          ref: 1251641fe52e0a799def8008c26fb23665528019
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -60,7 +60,9 @@ jobs:
           test -s "$RUNNER_TEMP/avd/ui35.avd/config.ini"
           emulator -list-avds
           adb start-server
-          emulator -avd ui35 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 9216 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          dns=$(awk '/^nameserver / && $2 !~ /^127/ {print $2;exit}' /run/systemd/resolve/resolv.conf /etc/resolv.conf || true)
+          echo "Resolver: $dns"
+          emulator -dns-server "${dns:-168.63.129.16}" -avd ui35 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 2 -partition-size 9216 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 150 adb wait-for-device || { tail -25 "$RUNNER_TEMP/emulator.log"; exit 1; }
           for i in {1..90}; do
             if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
@@ -77,7 +79,9 @@ jobs:
           sleep 2
       - name: Download, import and generate with radios off
         run: |
-          python3 -u tests/download-avd.py || { adb logcat -b crash -d | tail -40; exit 1; }
+          adb shell ping -c 1 -W 2 github.com || true
+          adb shell ping -c 1 -W 2 release-assets.githubusercontent.com || true
+          python3 -u tests/download-avd.py || { adb logcat -d -s Hibiki:I | tail -30; adb logcat -b crash -d | tail -40; exit 1; }
           adb emu kill
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -92,7 +96,7 @@ jobs:
           set -euo pipefail
           cd out
           ep="repos/$GITHUB_REPOSITORY/releases"
-          rid=$(gh api -X POST "$ep" -f tag_name=v1.1.3 -f target_commitish=cdd5008c6d3f889ddb225b0c44e796dcb25083fe -f name='离线视频字幕 1.1.3 · 一键下载模型' -F draft=true -f body='首次打开点一键下载，默认日语，自动校验导入。完成后完全离线。手动导入使用 [1.1.2 模型包](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)。签名不同，已装旧版请先备份字幕及模型原文件再卸载。' --jq .id)
+          rid=$(gh api -X POST "$ep" -f tag_name=v1.1.3 -f target_commitish=1251641fe52e0a799def8008c26fb23665528019 -f name='离线视频字幕 1.1.3 · 一键下载模型' -F draft=true -f body='首次打开点一键下载，默认日语，百分比进度，支持暂停续传，自动校验导入。完成后完全离线。手动导入使用 [1.1.2 模型包](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)。签名不同，已装旧版请先备份字幕及模型原文件再卸载。' --jq .id)
           echo "Draft $rid"
           for fn in "$APK" SHA256SUMS.txt; do
             mime=application/octet-stream
