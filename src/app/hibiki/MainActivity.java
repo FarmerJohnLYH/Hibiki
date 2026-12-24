@@ -142,7 +142,7 @@ public final class MainActivity extends Activity {
             .setItems(items,(d,i)->pick(i==3?MODEL:5+i))
             .setNegativeButton("关闭",null);
         long bytes=ModelDownload.needed(this,english);
-        if(bytes>0)dialog.setPositiveButton(ModelDownload.button(bytes),(d,w)->download());
+        if(bytes>0)dialog.setPositiveButton(ModelDownload.button(this,english,bytes),(d,w)->download());
         if(active)dialog.setNeutralButton("移除自带模型",(d,w)->new AlertDialog.Builder(this)
             .setMessage("移除导入的 GGUF 副本？原文件会保留。").setNegativeButton("取消",null)
             .setPositiveButton("移除",(x,y)->{if(!busy()){Models.reset(this);last=-1;refresh();}}).show());
@@ -289,9 +289,10 @@ public final class MainActivity extends Activity {
         if(importing!=null){
             last=-1;model.setVisibility(View.GONE);secondary.setVisibility(View.GONE);
             description.setClickable(false);description.setContentDescription(null);title.setText(importing.getName().equals("model-download")?"下载并导入模型":"导入离线模型");description.setText(Models.status);
-            primary.setText("取消");primary.setVisibility(View.VISIBLE);primary.setEnabled(!importing.isInterrupted());
-            bar.setVisibility(View.VISIBLE);bar.setIndeterminate(true);hint.setVisibility(View.VISIBLE);
-            hint.setText(importing.isInterrupted()?"正在取消":"验证完成前，原模型仍然可用。");
+            boolean fetching=importing.getName().equals("model-download");
+            primary.setText(fetching?"暂停下载":"取消");primary.setVisibility(View.VISIBLE);primary.setEnabled(!importing.isInterrupted());
+            bar.setVisibility(View.VISIBLE);bar.setIndeterminate(!fetching);if(fetching)bar.setProgress(ModelDownload.progress);hint.setVisibility(View.VISIBLE);
+            hint.setText(importing.isInterrupted()?"正在停止":fetching?"暂停后可继续下载":"验证完成前，原模型仍然可用。");
             main.postDelayed(tick,300);return;
         }
         if(!Models.notice.isEmpty()){say(Models.notice);Models.notice="";last=-1;}
@@ -312,7 +313,7 @@ public final class MainActivity extends Activity {
             secondary.setVisibility(ready||saved?View.VISIBLE:View.GONE);
             secondary.setText(ready?"另存为":"另存一份");
             long bytes=s==Job.IDLE?ModelDownload.needed(this,english):0;
-            primary.setText(bytes>0?ModelDownload.button(bytes):ready?"选择保存文件夹":running?"取消":s==Job.IDLE?"选择视频":"选择其他视频");
+            primary.setText(bytes>0?ModelDownload.button(this,english,bytes):ready?"选择保存文件夹":running?"取消":s==Job.IDLE?"选择视频":"选择其他视频");
             primary.setEnabled(true);
         }
         String name=Job.name;

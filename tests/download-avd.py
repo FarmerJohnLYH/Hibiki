@@ -49,8 +49,22 @@ visible("关闭",True)
 visible("日语音轨",True)
 visible("英语",True)
 visible("1419 MB",True)
+for _ in range(50):
+    lines=[e.get("text") for e in ui().iter("node") if e.get("text")]
+    print(lines[:5],flush=True)
+    if any("Hy-MT3.gguf" in t and "%" in t for t in lines):
+        visible("暂停下载",True)
+        break
+    assert not any("一键下载" in t for t in lines)
+visible("继续下载")
+adb("shell","am","force-stop","app.hibiki")
+adb("shell","am","start","-W","-n","app.hibiki/.MainActivity")
+visible("继续下载",True)
 time.sleep(2)
 wait_for("选择视频")
+log=adb("logcat","-d","-s","Hibiki:I")
+print(log[-1200:])
+assert re.search("HTTP 206 resume offset=[1-9]",log)
 adb("shell","cmd","connectivity","airplane-mode","enable")
 adb("shell","svc","wifi","disable")
 adb("shell","svc","data","disable")

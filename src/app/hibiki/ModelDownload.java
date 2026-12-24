@@ -5,7 +5,7 @@ import java.io.*;
 import java.net.*;
 import javax.net.ssl.HttpsURLConnection;
 
-/** Only called from an explicit user gesture. Streams straight into the checked private staging area. */
+/** Only called from an explicit user gesture. Keep partial files in private storage across process restarts. */
 final class ModelDownload {
     static final String[] names={"ASR-ja.zip","ASR-en.zip","Hy-MT3.gguf"};
     static final long[] sizes={689245780L,70350719L,1348432160L};
@@ -17,34 +17,63 @@ final class ModelDownload {
         int i=en?1:0;
         return (missing(c,i)?sizes[i]:0)+(missing(c,2)?sizes[2]:0);
     }
-    static String button(long bytes){
+    static volatile int progress;
+    static File partial(File dir,int i){return new File(dir,names[i]+".download");}
+    static String button(Context c,boolean en,long bytes){
+        for(int i:new int[]{en?1:0,2}){
+            long saved=partial(c.getNoBackupFilesDir(),i).length();
+            if(saved>0&&saved<=sizes[i]&&missing(c,i))return "继续下载 · "+(saved*100/sizes[i])+"%";
+        }
         return "一键下载 · "+((bytes+999999)/1000000)+" MB";
     }
     static void start(Context c,boolean en){
         if(Models.worker!=null)return;
         Context app=c.getApplicationContext();
-        Models.status="正在连接 GitHub";Models.notice="";
+        progress=0;Models.status="正在连接 GitHub";Models.notice="";
         Models.signal=new android.os.CancellationSignal();
         Models.worker=new Thread(()->{
             try{
-                if(app.getNoBackupFilesDir().getUsableSpace()<needed(app,en)+(128L<<20)){
-                    Models.notice="空间不足，请清理存储后重试。";return;
-                }
                 for(int i:new int[]{en?1:0,2}){
                     Models.check();
                     if(missing(app,i))fetch(app.getNoBackupFilesDir(),i);
                 }
                 Models.notice="模型已就绪，可离线生成字幕。";
             }catch(Exception e){
+                android.util.Log.w("Hibiki","Download stopped: "+e.getClass().getSimpleName()+" "+e.getStackTrace()[0]);
                 Models.notice=Thread.currentThread().isInterrupted()||e instanceof InterruptedException||Models.signal.isCanceled()
-                    ?"已取消，已完成的模型仍可用。":"下载或校验失败，请检查网络和存储，或手动导入。";
+                    ?"已暂停，点击继续下载。":"space".equals(e.getMessage())?"空间不足，请清理后继续下载。":"下载或校验失败，请检查网络和存储，或手动导入。";
             }finally{Models.opened=null;Models.signal=null;Models.worker=null;}
         },"model-download");
         Models.worker.start();
     }
+    static void update(int i,long count){
+        progress=(int)(count*100/sizes[i]);
+        Models.status=names[i]+" · "+progress+"%";
+    }
     static void fetch(File dir,int i)throws Exception{
+        File part=partial(dir,i);
+        if(part.length()>sizes[i])java.nio.file.Files.delete(part.toPath());
+        long saved=part.length();
+        update(i,saved);
+        if(dir.getUsableSpace()<sizes[i]-saved+(i==2?0:sizes[i])+(64L<<20)){
+            throw new IOException("space");
+        }
+        if(saved<sizes[i])transfer(part,i,saved);
+        Models.check();
+        if(part.length()!=sizes[i])throw new IOException();
+        Models.status=names[i]+" · 100% · 正在校验";
+        try{
+            if(i==2)HaasFiles.installTranslation(dir,part);
+            else try(InputStream in=new FileInputStream(part)){HaasFiles.pack(i).ingest(dir,in);}
+        }catch(IOException bad){
+            if(!Thread.currentThread().isInterrupted())part.delete();
+            throw bad;
+        }
+        part.delete();
+    }
+    private static void transfer(File part,int i,long saved)throws Exception{
         URL url=new URL(base+names[i]);
-        Models.status="正在连接 · "+names[i];
+
         for(int hop=0;hop<5;hop++){
             Models.check();
             String h=url.getHost();
@@ -54,29 +83,33 @@ final class ModelDownload {
             http.setConnectTimeout(20000);http.setReadTimeout(45000);
             http.setRequestProperty("Accept-Encoding","identity");
             http.setUseCaches(false);
+            if(saved>0)http.setRequestProperty("Range","bytes="+saved+"-");
             try{
                 int code=http.getResponseCode();
+                android.util.Log.i("Hibiki",h+" HTTP "+code);
                 if(code>=300&&code<400){url=new URL(url,http.getHeaderField("Location"));continue;}
-                if(code!=200||http.getContentLengthLong()>sizes[i])throw new IOException();
-                // HaasFiles bounds each extracted file and verifies its pinned SHA-256 before atomic install.
-                try(InputStream in=new FilterInputStream(http.getInputStream()){
-                    long received,next;
-                    @Override public int read(byte[] b,int off,int len)throws IOException{
-                        if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
-                        int n=super.read(b,off,len);
-                        if(n>0){
-                            received+=n;
-                            if(received>sizes[i])throw new IOException();
-                            if(received>=next){
-                                Models.status=names[i]+" · "+(received*100/sizes[i])+"%";
-                                next=received+1048576;
-                            }
-                        }
-                        return n;
-                    }
-                }){
+                if(code==206){
+                    String range="bytes "+saved+"-"+(sizes[i]-1)+"/"+sizes[i];
+                    if(!range.equals(http.getHeaderField("Content-Range")))throw new IOException();
+                    android.util.Log.i("Hibiki","HTTP 206 resume offset="+saved);
+                }else if(code==200)saved=0;
+                else throw new IOException();
+                long length=http.getContentLengthLong();
+                if(length>=0&&length!=sizes[i]-saved)throw new IOException();
+                Models.check();
+                try(InputStream in=http.getInputStream();FileOutputStream out=new FileOutputStream(part,saved>0)){
                     Models.opened=in;
-                    HaasFiles.pack(i).ingest(dir,in);
+                    byte[] buf=new byte[131072];
+                    long count=saved;
+                    while(count<sizes[i]){
+                        Models.check();
+                        int n=in.read(buf,0,(int)Math.min(buf.length,sizes[i]-count));
+                        if(n<0)throw new EOFException();
+                        out.write(buf,0,n);
+                        count+=n;
+                        update(i,count);
+                    }
+                    out.getFD().sync();
                     return;
                 }finally{Models.opened=null;}
             }finally{http.disconnect();}

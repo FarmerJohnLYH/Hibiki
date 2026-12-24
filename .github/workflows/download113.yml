@@ -1,7 +1,7 @@
 name: Model download and offline subtitle test
 on:
   push:
-    branches: [release/download113]
+    branches: [disabled-original-build]
 permissions:
   contents: write
 jobs:

@@ -110,6 +110,7 @@ final class Models {
                         if(pack>=0){
                             status="正在导入并校验模型";
                             HaasFiles.pack(pack).ingest(app.getNoBackupFilesDir(),in);
+                            ModelDownload.partial(app.getNoBackupFilesDir(),pack).delete();
                             notice="模型已就绪";
                             return;
                         }
