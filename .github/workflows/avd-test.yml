@@ -1,4 +1,4 @@
-name: Install and exercise the signed 1.1.1 APK
+name: Validate file list selection and independent video sharing
 on:
   push:
     branches: [ui/confirm-video-1.1.1]
@@ -75,6 +75,7 @@ jobs:
           python3 - <<'PY'
           import base64,pathlib
           f=pathlib.Path("screens/confirm.png")
+          if not f.is_file():f=pathlib.Path("screens/picker.png")
           if f.is_file():
               b=base64.b64encode(f.read_bytes()).decode()
               print("PNG size",len(b))
