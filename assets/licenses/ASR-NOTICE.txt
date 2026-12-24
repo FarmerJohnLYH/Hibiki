@@ -1,0 +1,19 @@
+Hibiki Japanese speech recognition
+Haas-ja-v1.5-ONNX, int8 offline subset, Third Intelligence. Unmodified model files.
+https://huggingface.co/third-intelligence/Haas-ja-v1.5-ONNX/tree/c456bae7792f550169e40c6141ce311f112795c7/Haas-ja-v1.5-int8
+See ASR-Apache-2.0.txt for the model and reference implementation.
+
+HaasAsr.java and HaasMel.java implement offline feature extraction, TDT decoding
+and postprocessing based on Third Intelligence's Haas-ASR, Apache License 2.0.
+https://github.com/third-intelligence/Haas-ASR
+Reference files: ondevice/common/runtime.py, ondevice/common/decoder.py,
+ondevice/onnx/decoder.py and ondevice/onnx/run.py.
+
+Changes: Java port for ONNX Runtime, pinned model verification, bounded decoder state,
+sample-index timestamps and cancellation checks. HaasBeam.java implements the default
+two-hypothesis search, independently of the official greedy decoder.
+Hibiki bundles offline model weights and ONNX Runtime. No evaluation recordings are included.
+
+ONNX Runtime 1.22.0, Microsoft Corporation, MIT license.
+https://github.com/microsoft/onnxruntime
+See ASR-ONNXRuntime-MIT.txt and ASR-ONNXRuntime-ThirdParty.txt.

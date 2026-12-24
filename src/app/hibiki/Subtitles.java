@@ -1,0 +1,135 @@
+package app.hibiki;
+
+import java.text.BreakIterator;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** SRT layout in display columns. One Chinese character normally occupies two. */
+public final class Subtitles {
+    private static final int ROW = 36, MIN_MS = 650;
+    private static final String NL = "\r\n";
+    private Subtitles() {}
+
+    /** Keeps ASR order. Encode this result as UTF-8 when writing the file. */
+    public static String srt(List<Cue> cues) {
+        List<Cue> items = new ArrayList<>();
+        for (Cue c : cues) {
+            if (c == null) continue;
+            String text = c.text.replaceAll("[\\s\\p{Z}]+", " ").trim();
+            if (text.isEmpty()) continue;
+            long from = Math.max(0, c.startMs);
+            long to = Math.max(from + 1, c.endMs);
+            // Recover very short fragments only across adjacent speech, never a long pause.
+            if (!items.isEmpty()) {
+                Cue prev = items.get(items.size() - 1);
+                if (from >= prev.startMs && from - prev.endMs <= 180 &&
+                        "？?！!。".indexOf(prev.text.charAt(prev.text.length()-1))<0 &&
+                        Math.max(to, prev.endMs) - prev.startMs <= 4200 &&
+                        (prev.endMs - prev.startMs < MIN_MS || to - from < MIN_MS) &&
+                        prev.text.length() + text.length() <= ROW) {
+                    boolean space = asciiWord(prev.text.codePointBefore(prev.text.length()))
+                            && asciiWord(text.codePointAt(0));
+                    items.set(items.size() - 1, new Cue(prev.startMs, Math.max(prev.endMs, to),
+                            prev.text + (space ? " " : "") + text));
+                    continue;
+                }
+            }
+            items.add(new Cue(from, to, text));
+        }
+
+        StringBuilder out = new StringBuilder();
+        long end = 0;
+        int number = 1;
+        for (int i = 0; i < items.size(); i++) {
+            Cue cue = items.get(i);
+            long start = Math.max(cue.startMs, end);
+            end = Math.max(start + 1, cue.endMs);
+            if (i + 1 < items.size()) {
+                long next = items.get(i + 1).startMs;
+                if (next > start) end = Math.min(next, Math.max(end, start + MIN_MS));
+            }
+            Caption line = new Caption(cue.text);
+            int n = line.last;
+            long duration = end - start;
+            // Avoid both a wall of text and a series of unreadably short flashes.
+            int widthParts = (line.width[n] + 2 * ROW - 1) / (2 * ROW);
+            int timeParts = (int) Math.min(line.width[n] / 18, 1 + (duration - 1) / 7000);
+            int parts = (int) Math.min(Math.max(widthParts, timeParts), Math.max(1, duration / MIN_MS));
+            int a = 0;
+            for (int remaining = parts; remaining > 0; remaining--) {
+                int b = remaining == 1 ? n : line.cut(a, n, remaining);
+                long stop = end;
+                if (remaining > 1) {
+                    double share = (line.width[b] - line.width[a]) / (double) (line.width[n] - line.width[a]);
+                    stop = start + Math.round(share * (end - start));
+                    stop = Math.min(end - (remaining - 1L) * MIN_MS, Math.max(start + MIN_MS, stop));
+                }
+                out.append(number++).append(NL).append(stamp(start)).append(" --> ")
+                        .append(stamp(stop)).append(NL);
+                if (line.width[b] - line.width[a] > ROW) {
+                    int split = line.cut(a, b, 2);
+                    out.append(line.part(a, split)).append(NL);
+                    a = split;
+                }
+                out.append(line.part(a, b)).append(NL).append(NL);
+                a = b;
+                start = stop;
+            }
+        }
+        return out.toString();
+    }
+
+    private static String stamp(long ms) {
+        return String.format(Locale.ROOT, "%02d:%02d:%02d,%03d",
+                ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
+    }
+
+    private static boolean asciiWord(int cp) {
+        return cp < 128 && Character.isLetterOrDigit(cp);
+    }
+
+    private static final class Caption {
+        final String text;
+        final int[] offsets, width;
+        int last;
+
+        Caption(String text) {
+            this.text = text;
+            offsets = new int[text.length() + 1];
+            width = new int[offsets.length];
+            BreakIterator chars = BreakIterator.getCharacterInstance(Locale.ROOT);
+            chars.setText(text);
+            for (int p = chars.next(); p != BreakIterator.DONE; p = chars.next()) {
+                int cp = text.codePointAt(offsets[last]);
+                width[last + 1] = width[last] + (cp < 128 ? 1 : 2);
+                offsets[++last] = p;
+            }
+        }
+
+        String part(int from, int to) {
+            return text.substring(offsets[from], offsets[to]).trim();
+        }
+
+        // Prefer a nearby clause or word boundary without orphaning punctuation.
+        int cut(int from, int to, int count) {
+            int target = width[from] + (width[to] - width[from]) / count;
+            int best = from + 1;
+            int cost = Integer.MAX_VALUE;
+            for (int k = best; k <= to - count + 1; k++) {
+                int l = text.codePointBefore(offsets[k]), r = text.codePointAt(offsets[k]);
+                int d = width[k] - target;
+                if (d > 18) break;
+                if (d < -18 || r == ' ') continue;
+                int score = d * d;
+                if ("。！？!?；;".indexOf(l) >= 0) score -= 42;
+                else if ("，、：,: ".indexOf(l) >= 0) score -= 22;
+                if (asciiWord(l) && asciiWord(r)) score += 100;
+                if ("。，、？！：；,.?!:;）》】」』”’".indexOf(r) >= 0 ||
+                        "（《【「『“‘".indexOf(l) >= 0 || l == 0x200d || r == 0x200d) score += 300;
+                if (score < cost) { best = k; cost = score; }
+            }
+            return best;
+        }
+    }
+}

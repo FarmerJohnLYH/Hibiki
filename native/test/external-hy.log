@@ -1,0 +1,8 @@
+Expected failure: Invalid MT descriptor
+Expected failure: Invalid MT descriptor
+Expected failure: Invalid MT descriptor
+Expected failure: Missing MT weights
+checked model loaded, ms=1252.96577
+猫が好きです。 -> 我喜欢猫。
+Expected failure: MT cancelled
+PASS

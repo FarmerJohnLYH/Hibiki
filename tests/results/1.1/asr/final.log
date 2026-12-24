@@ -1,0 +1,8 @@
+Note: new11/asr/TokenTest.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+empty, UTF-8, invalid byte, equal timestamp, spaces, punctuation and offset OK
+PASS low space, corrupted APK assets, read error, interruption, stale cleanup
+PASS first install, ms 2862
+PASS cached re-open, ms 1
+PASS same-length tamper detection and repair
+PASS sibling symlink rejected

@@ -1,0 +1,218 @@
+package app.hibiki;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.DocumentsContract;
+import android.text.*;
+import android.view.*;
+import android.widget.*;
+
+public final class MainActivity extends Activity {
+    static final int OPEN=1,TREE=2,SAVE=3,MODEL=4;
+    static final int INK=0xff152f29,MUTED=0xff526860,GREEN=0xff006957;
+    final Handler main=new Handler(Looper.getMainLooper());
+    TextView title,description,hint;
+    Button primary,secondary,model;
+    ProgressBar bar;
+    int last=-1;
+    boolean started;
+    int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    LinearLayout panel;
+    <T extends View> T add(T v,int top,int height){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,height>0?dp(height):height);
+        lp.topMargin=dp(top);panel.addView(v,lp);return v;
+    }
+    TextView label(int size,int color,int space){
+        TextView v=add(new TextView(this),space,-2);
+        v.setGravity(Gravity.CENTER);v.setTextSize(size);v.setTextColor(color);
+        v.setLineSpacing(0,1.24f);v.setIncludeFontPadding(false);
+        return v;
+    }
+    Button button(boolean filled){
+        Button b=add(new Button(this),filled?30:6,-2);
+        b.setTextColor(filled?Color.WHITE:GREEN);b.setTextSize(17);
+        b.setAllCaps(false);b.setStateListAnimator(null);
+        b.setMinimumHeight(dp(54));b.setPadding(dp(12),dp(13),dp(12),dp(13));
+        GradientDrawable d=new GradientDrawable();d.setCornerRadius(dp(16));d.setColor(filled?GREEN:Color.TRANSPARENT);
+        GradientDrawable mask=new GradientDrawable();mask.setColor(Color.WHITE);mask.setCornerRadius(dp(16));
+        b.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(filled?0x44ffffff:0x18006957),d,mask));
+        return b;
+    }
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        if(Build.VERSION.SDK_INT>=35)scroll.setOnApplyWindowInsetsListener((v,i)->{
+            android.graphics.Insets z=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            v.setPadding(z.left,z.top,z.right,z.bottom);return i;
+        });
+        LinearLayout outer=new LinearLayout(this);outer.setGravity(Gravity.CENTER);outer.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(outer,new ScrollView.LayoutParams(-1,-2));
+        panel=new LinearLayout(this){
+            protected void onMeasure(int w,int h){
+                super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(dp(480),MeasureSpec.getSize(w)),MeasureSpec.EXACTLY),h);
+            }
+        };
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(32),dp(36),dp(32),dp(56));outer.addView(panel,new LinearLayout.LayoutParams(-1,-2));
+        ImageView logo=add(new ImageView(this),0,72);
+        logo.setImageResource(R.drawable.mark);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        title=label(28,INK,20);title.setTypeface(Typeface.DEFAULT_BOLD);
+        description=label(16,MUTED,10);description.setMaxLines(3);description.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        bar=add(new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal),20,12);bar.setMax(100);
+        primary=button(true);secondary=button(false);hint=label(14,MUTED,13);
+        Models.clean(this);
+        model=button(false);model.setTextSize(14);model.setOnClickListener(v->options());
+        primary.setOnClickListener(v->{
+            Thread t=Models.worker;
+            if(t!=null){Models.cancel();refresh();return;}
+            switch(Job.state){
+                case Job.RUN: Job.cancel();refresh();break;
+                case Job.READY: pick(TREE);break;
+                case Job.IDLE:case Job.SAVED:case Job.ERROR:pick(OPEN);break;
+            }
+        });
+        secondary.setOnClickListener(v->{if(Job.state==Job.READY||Job.state==Job.SAVED)pick(SAVE);});
+        setContentView(scroll);
+        Draft.restore(this);
+        if(state==null)receive(getIntent());
+    }
+    void say(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);receive(i);}
+    void receive(Intent i){
+        if(i==null||!Intent.ACTION_SEND.equals(i.getAction()))return;
+        try{
+            Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);
+            if(u==null&&i.getClipData()!=null)u=i.getClipData().getItemAt(0).getUri();
+            if(!valid(u)){say("请分享本地视频，或直接选择视频。");return;}
+            if(Job.state==Job.READY||busy()){say("请先完成当前任务。");return;}
+            begin(u);
+        }catch(Exception e){say("无法读取分享的文件，请直接选择视频。");}
+    }
+    boolean valid(Uri u){return u!=null&&"content".equals(u.getScheme())&&!TextUtils.isEmpty(u.getAuthority());}
+    void options(){
+        if(busy()||Job.state==Job.READY)return;
+        boolean active=Models.active(this);
+        String selected=active?"已导入  ·  "+(Models.current(this).length()>>20)+" MiB":"内置 Hy-MT3 1.8B";
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("翻译模型")
+            .setMessage("当前使用"+selected+"。\n\n选择可信来源的单文件 GGUF 指令模型，支持尝试 Qwen 2 / 2.5 / 3、Llama 3、Gemma 和 Hy-MT。\n\n文件会复制到本机。试译成功才切换，并替换上次导入的副本。")
+            .setPositiveButton("导入 GGUF",(d,w)->pick(MODEL)).setNegativeButton("取消",null);
+        if(active)dialog.setNeutralButton("恢复内置",(d,w)->{
+            if(busy())return;
+            new AlertDialog.Builder(this).setMessage("移除映译里的模型副本？下载的原文件会保留。")
+                .setNegativeButton("取消",null).setPositiveButton("恢复内置",(a,b)->{
+                    if(!busy()){if(!Models.reset(this))say("暂时无法移除模型。");last=-1;refresh();}
+                }).show();
+        });
+        dialog.show();
+    }
+    boolean busy(){return Models.worker!=null||Job.worker!=null||Job.state==Job.RUN||Job.state==Job.WRITING;}
+    void begin(Uri u){
+        if(busy())return;
+        Job.reset();Job.cancelled=false;Job.file=u;Job.msg="准备音轨";Job.state=Job.RUN;
+        try{
+            if(startForegroundService(new Intent(this,Job.class).setData(u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))==null)
+                throw new IllegalStateException();
+        }catch(Exception e){Job.msg="请回到应用内重新选择视频。";Job.state=Job.ERROR;}
+        refresh();
+    }
+    void pick(int kind){
+        if(busy())return;
+        Intent i;
+        if(kind==MODEL)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        else if(kind==OPEN)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"video/*","audio/*","application/ogg","application/x-matroska"});
+        else if(kind==TREE)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
+                          Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        else i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/x-subrip").putExtra(Intent.EXTRA_TITLE,Job.name);
+        try{
+            if(kind==TREE||kind==SAVE){
+                Uri hint=FilesIO.suggested(Job.file);
+                if(hint!=null)i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,hint);
+            }
+            startActivityForResult(i,kind);
+        }catch(Exception e){if(kind==TREE)pick(SAVE);else say("请启用系统文件选择器后重试。");}
+    }
+    @Override protected void onActivityResult(int kind,int result,Intent data){
+        super.onActivityResult(kind,result,data);
+        if(result!=RESULT_OK||data==null||busy())return;
+        Uri u=data.getData();
+        if(!valid(u)){say("请选择本地文件或文件夹。");return;}
+        if(kind==MODEL){Models.start(this,u);last=-1;refresh();return;}
+        if(kind==OPEN){begin(u);return;}
+        if((kind!=TREE&&kind!=SAVE)||Job.body.isEmpty()){say("字幕已过期，请重新选择视频。");return;}
+        Context app=getApplicationContext();int previous=Job.state;
+        Job.state=Job.WRITING;Job.msg="正在保存";refresh();
+        new Thread(()->{
+            int next=previous;String msg;
+            try{
+                if(kind==TREE){
+                    FilesIO.saveIn(app,u,Job.name,Job.body);
+                    boolean same=FilesIO.sameParent(Job.file,u);
+                    if(same)FilesIO.remember(app,u);
+                    msg=same?"已保存到视频所在文件夹":"已保存到所选文件夹";
+                }else{FilesIO.write(app,u,Job.body);msg="已保存到所选位置";}
+                Draft.discard(app);
+                next=Job.SAVED;
+            }catch(FilesIO.Exists e){msg="已有同名字幕，请另存一份。";}
+            catch(Exception e){msg="未能写入，请另存到可写位置。";}
+            Job.msg=msg;Job.state=next;
+        },"subtitle-save").start();
+    }
+    @Override protected void onStart(){super.onStart();started=true;refresh();}
+    @Override protected void onStop(){started=false;main.removeCallbacks(tick);super.onStop();}
+    final Runnable tick=this::refresh;
+    void refresh(){
+        if(!started)return;
+        main.removeCallbacks(tick);
+        Thread importing=Models.worker;
+        if(importing!=null){
+            last=-1;model.setVisibility(View.GONE);secondary.setVisibility(View.GONE);
+            title.setText("导入翻译模型");description.setText(Models.status);
+            primary.setText("取消");primary.setVisibility(View.VISIBLE);primary.setEnabled(!importing.isInterrupted());
+            bar.setVisibility(View.VISIBLE);bar.setIndeterminate(true);hint.setVisibility(View.VISIBLE);
+            hint.setText(importing.isInterrupted()?"正在取消":"验证完成前，原模型仍然可用。");
+            main.postDelayed(tick,300);return;
+        }
+        if(!Models.notice.isEmpty()){say(Models.notice);Models.notice="";last=-1;}
+        int s=Job.state;
+        boolean running=s==Job.RUN, ready=s==Job.READY, saved=s==Job.SAVED, writing=s==Job.WRITING;
+        if(s!=last){
+            last=s;
+            model.setVisibility(running||ready||writing?View.GONE:View.VISIBLE);
+            model.setText("翻译模型  ·  "+(Models.active(this)?(Models.label==null?"已导入":Models.label):"内置"));
+            title.setText(running?"生成字幕中":ready?"字幕已生成":saved?"字幕已保存":writing?"正在保存":s==Job.ERROR?"未生成字幕":"映译");
+            bar.setVisibility(running?View.VISIBLE:View.GONE);
+            primary.setVisibility(writing?View.GONE:View.VISIBLE);
+            secondary.setVisibility(ready||saved?View.VISIBLE:View.GONE);
+            secondary.setText(ready?"另存为":"另存一份");
+            primary.setText(ready?"选择保存文件夹":running?"取消":s==Job.IDLE?"选择视频":"选择其他视频");
+            primary.setEnabled(true);
+        }
+        String name=Job.name;
+        String text=(s==Job.IDLE)?"日语音轨  →  中文字幕":s==Job.ERROR?Job.msg:name;
+        if(!TextUtils.equals(description.getText(),text))description.setText(text);
+        String info=s==Job.IDLE?"全程离线  ·  生成同名 SRT 文件":s==Job.ERROR?"":Job.msg;
+        if(running){
+            int p=Job.progress;
+            bar.setIndeterminate(p<0);
+            if(p>=0)bar.setProgress(p);
+            if(Job.cancelled){primary.setEnabled(false);info="正在取消，请稍候";}
+        }
+        if(ready&&info.startsWith("请选择"))info="选视频所在文件夹，方便播放器自动加载。";
+        if(!TextUtils.equals(hint.getText(),info))hint.setText(info);
+        hint.setVisibility(info.isEmpty()?View.GONE:View.VISIBLE);
+        if(running||writing||Job.worker!=null)main.postDelayed(tick,300);
+    }
+    @Override public void onBackPressed(){
+        if(Job.state==Job.READY){
+            new AlertDialog.Builder(this).setMessage("字幕还没有保存，放弃这次结果？")
+                .setNegativeButton("返回",null).setPositiveButton("放弃",(d,w)->{if(Job.state==Job.READY){Draft.discard(this);Job.reset();refresh();}}).show();
+        }else super.onBackPressed();
+    }
+}

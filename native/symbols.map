@@ -1,0 +1,4 @@
+HIBIKI_MT {
+    global: Java_app_hibiki_NativeMt_*;
+    local: *;
+};

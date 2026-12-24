@@ -1,0 +1,20 @@
+Note: tests/SubtitlesTest.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+24000 Hz: 6k -0.0018 dB, 9.5k -86.0 dB
+32000 Hz: 6k -0.0018 dB, 9.5k -87.2 dB
+44100 Hz: 6k -0.0016 dB, 9.5k -86.0 dB
+48000 Hz: 6k -0.0019 dB, 9.5k -87.3 dB
+96000 Hz: 6k -0.0018 dB, 9.5k -86.9 dB
+192000 Hz: 6k -0.0018 dB, 9.5k -86.8 dB
+AudioDecoder DSP and timeline checks passed
+Subtitles: OK (timestamps, UTF-8, CRLF, bilingual text, 2500-cue stress case)
+Dialogue boundaries and acknowledgments OK
+Review checks passed: 35
+Note: tests/TokenTest.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+empty, UTF-8, invalid byte, equal timestamp, spaces, punctuation and offset OK
+PASS low space, corrupted APK assets, read error, interruption, stale cleanup
+PASS first install, ms 3475
+PASS cached re-open, ms 1
+PASS same-length tamper detection and repair
+PASS sibling symlink rejected

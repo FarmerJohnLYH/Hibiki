@@ -1,0 +1,30 @@
+## ui
+Time: 49.948
+OK (70 tests)
+## JobInferenceTest
+GGUF offset 741454080
+Progress 正在准备离线日语模型
+Progress 识别日语  ·  00:00
+Progress 正在加载翻译模型
+Progress 翻译成中文  ·  1 / 1
+Progress 整理时间轴
+Time: 182.797
+OK (1 test)
+## JobInference26Test
+GGUF offset 741454080
+Progress 正在准备离线日语模型
+Progress 识别日语  ·  00:00
+Progress 正在加载翻译模型
+Progress 翻译成中文  ·  1 / 1
+Progress 整理时间轴
+Time: 59.421
+OK (1 test)
+## PipelineUiTest
+Activity -> foreground-service intent verified; passing PCM to Timeline
+Time: 34.836
+OK (1 test)
+## external
+Trial: 已切换到 Hy-MT
+HY 我喜欢猫。 明天不会下雨。
+Time: 26.679
+OK (1 test)

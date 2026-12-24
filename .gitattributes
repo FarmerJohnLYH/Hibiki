@@ -1,0 +1,3 @@
+assets/asr/*.json -text
+assets/licenses/*.txt -text
+tests/results/1.1/** -text

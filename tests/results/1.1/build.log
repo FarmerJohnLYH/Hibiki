@@ -1,0 +1,13 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Signer #1 certificate SHA-256 digest: 4a289d0cfde777238ed0e7840272bb050ff4c1b7b9b854274f69aed10e5c4ee9
+package: name='app.hibiki' versionCode='6' versionName='1.1' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'26'
+targetSdkVersion:'35'
+native-code: 'arm64-v8a' 'x86_64'
+735b91cdc9f8313d5cf5df361b1844858fee739d0c04e4d1a86f0c1e6a9b3191  Hibiki.apk

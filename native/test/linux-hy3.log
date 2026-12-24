@@ -1,0 +1,15 @@
+Expected failure: Invalid MT parameters
+Expected failure: Invalid MT parameters
+Expected failure: Missing MT weights
+冷蔵庫にプリンがあるよ -> 冰箱里有布丁哦
+猫が好きです。 -> 我喜欢猫。
+冷蔵庫にプリンがあるよ -> 冰箱里有布丁哦
+冷蔵庫にプリンがあるよ -> 冰箱里有布丁哦
+Expected failure: Invalid MT prompt
+Expected failure: MT context limit
+Expected failure: MT token limit
+猫が好きです。 -> 我喜欢猫。
+Cancelled in-flight request
+Expected failure: MT cancelled
+Expected failure: Closed MT session
+PASS

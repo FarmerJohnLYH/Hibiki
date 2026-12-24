@@ -1,0 +1,11 @@
+The AAC-LC fallback uses the net.sourceforge.jaad.aac package from
+JAAD, Java Advanced Audio Decoder by in-somnia and contributors.
+com.gitlab.9lukas5:jaad:0.8.8. Declared public domain by the authors.
+https://jaadec.sourceforge.net/
+https://gitlab.com/9Lukas5/jaad
+https://repo.maven.apache.org/maven2/com/gitlab/9lukas5/jaad/0.8.8/
+https://unlicense.org/
+Only the unmodified AAC package is retained. Java Sound SPI, MP4
+demultiplexer and other unused classes are omitted.
+d404d3fbe07d641802a2dd2230f24b87f70550976d4a5071b77f2d3b6ca3a94b  jaad-0.8.8.jar (original)
+5657c52f471637bf14cdd40db7c4aa92a5c527882cb845b0dab5f9bf07a4ad0e  jaad-aac-0.8.8.jar
