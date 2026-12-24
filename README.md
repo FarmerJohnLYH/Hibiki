@@ -8,6 +8,67 @@
 
 <img src="docs/Hibiki-api35.png" alt="离线视频字幕首页，点音轨语言可切换日语或英语" width="240" />
 
+## 日语、英语翻译实测
+
+共 34 份不同权重、35 种配置，完成 2,208 次计分翻译。14 种配置另做两轮 AI 盲评。按日语字幕语义优先，保留内置 Hy-MT3。下表选取同一台 AMD EPYC 7763 主机上依次复测的三个方案，CPU 三线程。
+
+| 模型 | 日译中语义 | 日 chrF | 日 秒/句 | 英译中语义 | 英 chrF | 英 秒/句 |
+|---|---:|---:|---:|---:|---:|---:|
+| Hy-MT3 1.8B Q4_K_M（内置） | 86.72 | 35.86 | 1.13 | 83.59 | 35.11 | 1.03 |
+| DXTO Manga JaZh 1.8B Q4_0 | 85.94 | 36.41 | 1.40 | 91.41 | 37.29 | 1.30 |
+| Hy-MT2 1.8B Q4_K_M | 85.16 | 37.21 | 0.95 | 88.28 | 33.40 | 0.91 |
+
+日英各 32 句原创对白。语义分按可直接用、需编辑、关键错误分别计 1、0.5、0 分，折算为百分制。chrF 衡量与两份中文参考的字面相似度。两者均不代表整片翻译准确率。计时仅含翻译，未测手机速度。
+
+日语语义第一与第二仅差 0.78 分。英语可选 [Hy-MT2 Q4_K_M](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/6c541cd9ceb0f6ae60efb2c29fb597a498203db1/Hy-MT2-1.8B-Q4_K_M.gguf)。英语盲评最高的 [DXTO 模型](https://huggingface.co/DXTO/HY-MT2-1.8B-Manga-JaZh) 仅供学习、研究与个人非商业使用，见[本次测试的 Q4_0 文件](https://huggingface.co/DXTO/HY-MT2-1.8B-Manga-JaZh/blob/2c379b2814d83822bc734dbd871a9b20387b5776/HY-MT2-1.8B-Manga-JaZh-Q4_0.gguf)。两款均通过主机端日英导入试译。导入后两种语言都使用所选模型。
+
+[全部结果与逐句输出](tests/translation/RESULTS.md) · [复现与评分方法](tests/translation/README.md) · [签名 APK 同机复测](tests/translation/comparison.json)
+
+<details>
+<summary>展开全部 35 种配置的日语、英语成绩与耗时</summary>
+
+这里是首轮完整测试，机器型号不同，耗时仅供量级参考。上方三项同机复测更适合比较速度。横线表示未评审或该方向未测。NLLB、M2M-100、OPUS-MT 只作独立对照，无法导入应用。点模型名可查逐句输出。
+
+| 模型 | 日译中语义 | 日 chrF | 日 秒/句 | 英译中语义 | 英 chrF | 英 秒/句 |
+|---|---:|---:|---:|---:|---:|---:|
+| [Hy-MT2 1.8B Q8_0](tests/translation/results/hy2q8.json) | 79.69 | 37.49 | 1.28 | 88.28 | 37.04 | 1.14 |
+| [Hy-MT2 1.8B Q6_K](tests/translation/results/hy2q6.json) | 80.47 | 37.21 | 0.80 | 82.03 | 36.97 | 0.77 |
+| [DXTO Manga JaZh 1.8B Q4_0](tests/translation/results/sakura-small.json) | 85.94 | 36.41 | 0.87 | 91.41 | 37.29 | 0.81 |
+| [fumetodev Manga 1.8B Q4_K_M](tests/translation/results/hymanga.json) | 85.94 | 38.30 | 1.22 | 81.25 | 34.56 | 1.13 |
+| [Qwen3 8B Q4_K_M](tests/translation/results/q3-8.json) | 76.56 | 36.82 | 4.94 | 85.16 | 35.37 | 4.92 |
+| [HY-MT1.5 1.8B Q6_K](tests/translation/results/hy15.json) | 85.94 | 35.60 | 1.35 | 76.56 | 36.50 | 1.31 |
+| [Hy-MT3 1.8B Q4_K_M（内置）](tests/translation/results/hy3app.json) | 86.72 | 35.86 | 0.94 | 83.59 | 35.11 | 0.86 |
+| [Hy-MT3 1.8B Q4_K_M（导入）](tests/translation/results/hy3.json) | — | 35.86 | 1.04 | — | 35.11 | 0.96 |
+| [Hy-MT2 1.8B Q4_K_M](tests/translation/results/hy2.json) | 85.16 | 37.21 | 0.59 | 88.28 | 33.40 | 0.57 |
+| [Qwen2.5 7B Q4_K_M](tests/translation/results/q25-7.json) | 76.56 | 36.14 | 4.28 | 79.69 | 31.32 | 4.26 |
+| [Hy-MT3 1.8B Q8_0](tests/translation/results/hy3q8.json) | — | 33.84 | 1.67 | — | 33.44 | 1.49 |
+| [Sakura 1.5B v1.0 FP16](tests/translation/results/sakura.json) | 77.34 | 39.27 | 1.77 | 49.22 | 27.92 | 3.25 |
+| [Qwen3 4B Q4_K_M](tests/translation/results/q3-4base.json) | 71.88 | 35.74 | 1.88 | 81.25 | 30.34 | 1.87 |
+| [Qwen2.5 3B Q4_K_M](tests/translation/results/q25-3.json) | 63.28 | 34.62 | 2.01 | 68.75 | 30.94 | 1.91 |
+| [Qwen3 4B Instruct 2507 Q4_K_M](tests/translation/results/q3-4.json) | — | 30.68 | 6.10 | — | 30.61 | 3.99 |
+| [Gemma 3 4B IT Q4_K_M](tests/translation/results/gemma-4.json) | 59.38 | 31.11 | 2.73 | 75.78 | 28.18 | 2.73 |
+| [Qwen2.5 1.5B Q5_K_M](tests/translation/results/q25-15q5.json) | — | 27.08 | 1.21 | — | 31.43 | 1.19 |
+| [Qwen3 1.7B Q8_0](tests/translation/results/q3-17q8.json) | — | 28.22 | 1.35 | — | 29.21 | 1.32 |
+| [Qwen2.5 1.5B Q4_K_M](tests/translation/results/q25-15.json) | — | 27.39 | 0.77 | — | 29.18 | 0.76 |
+| [Interpreter Qwen3 1.7B Q4_K_M](tests/translation/results/interpreter.json) | — | 24.30 | 1.20 | — | 32.23 | 1.20 |
+| [Qwen3 1.7B Q4_K_M](tests/translation/results/q3-17.json) | — | 29.81 | 0.74 | — | 26.15 | 0.63 |
+| [Llama 3.1 8B Q4_K_M](tests/translation/results/llama-8.json) | — | 27.03 | 4.09 | — | 28.76 | 3.87 |
+| [Orion Qwen3 1.7B Q4_K_M](tests/translation/results/orion.json) | 67.19 | 36.79 | 1.20 | 3.13 | 11.90 | 5.52 |
+| [Qwen2.5 0.5B Q4_K_M](tests/translation/results/q25-05.json) | — | 20.32 | 0.43 | — | 26.04 | 0.37 |
+| [Qwen3 0.6B Q8_0](tests/translation/results/q3-06.json) | — | 22.26 | 0.52 | — | 21.96 | 0.34 |
+| [Llama 3.2 3B Q4_K_M](tests/translation/results/llama-3.json) | — | 19.93 | 2.38 | — | 23.13 | 1.96 |
+| [M2M-100 1.2B](tests/translation/results/m2m12.json) | — | 21.00 | 2.96 | — | 21.31 | 3.11 |
+| [Gemma 3 1B IT Q4_K_M](tests/translation/results/gemma-1.json) | — | 18.79 | 0.69 | — | 21.99 | 0.53 |
+| [NLLB-200 distilled 1.3B](tests/translation/results/nllb13.json) | — | 18.25 | 2.47 | — | 21.46 | 2.66 |
+| [NLLB-200 distilled 600M](tests/translation/results/nllb06.json) | — | 16.64 | 1.17 | — | 19.89 | 1.24 |
+| [M2M-100 418M](tests/translation/results/m2m04.json) | — | 15.87 | 1.07 | — | 16.02 | 1.12 |
+| [OPUS-MT en-zh](tests/translation/results/opus-en.json) | — | — | — | — | 24.79 | 0.12 |
+| [Llama 3.2 1B Q4_K_M](tests/translation/results/llama-1.json) | — | 10.00 | 3.68 | — | 13.95 | 1.73 |
+| [Gemma 3 270M IT Q8_0](tests/translation/results/gemma-027.json) | — | 3.37 | 0.54 | — | 9.10 | 0.38 |
+| [Haidass Translate 143M Q8_0](tests/translation/results/haidass.json) | — | 0.00 | 0.71 | — | 0.28 | 2.44 |
+
+</details>
+
 ## 三步生成字幕
 
 1. 点首页的「日语音轨」切换到英语或日语。默认日语，会记住上次的选择。多音轨时优先匹配所选语言标签，其次采用默认轨。无标签或标签错误时请先确认音轨。一次任务只使用一种识别语言。
@@ -72,3 +133,5 @@ bash build.sh
 ## 回归测试
 
 参见 [1.1.0 测试记录](TESTS.md) 和 tests/results/1.1.0 下的匿名数据。旧版本实验仅供历史比较。源码包不包含模型大文件、测试录音和签名私钥。当前为预发布版，真实设备兼容性及影片字幕质量仍需验证。
+
+[界面设计评审图](docs/interaction-review.png) 对比当前界面和两套备选，B、C 尚未上线。
