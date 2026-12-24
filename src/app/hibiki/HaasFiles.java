@@ -49,6 +49,15 @@ final class HaasFiles {
         try{inspect(new File(c.getNoBackupFilesDir(),name));return true;}
         catch(Exception e){return false;}
     }
+    static void installTranslation(File root,File part)throws Exception{
+        try(InputStream in=new FileInputStream(part)){
+            checkFile(in,null,MT.files[0].split(" "),new byte[262144]);
+        }
+        HaasAsr.check();
+        File dir=new File(root,MT.name);
+        Files.createDirectories(dir.toPath());
+        Files.move(part.toPath(),new File(dir,"model.gguf").toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+    }
     static File translation(android.content.Context c)throws IOException{
         try{
             return new File(MT.prepare(c.getNoBackupFilesDir(),n->{throw new IOException(DAMAGED);}),"model.gguf");

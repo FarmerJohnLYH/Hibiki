@@ -1,0 +1,92 @@
+"""Fresh English API 35 test emulator only. Provide jfk.wav in the working directory."""
+import time, re, subprocess, xml.etree.ElementTree as ET
+from pathlib import Path
+
+def adb(*a):
+    return subprocess.check_output(["adb",*a],timeout=20).decode(errors="replace").strip()
+
+def ui():
+    adb("shell","uiautomator","dump","/sdcard/review.xml")
+    return ET.fromstring(adb("exec-out","cat","/sdcard/review.xml"))
+
+def visible(value,tap=False,n=5):
+    for _ in range(n):
+        try:
+            screen=ui()
+            for el in screen.iter("node"):
+                if value=="Waves.01":
+                    if value not in (el.get("text") or ''):continue
+                elif value not in (el.get("text") or '') and value not in (el.get('content-desc') or ''):continue
+                if tap:
+                    x,y,r,b=map(int,re.findall(r'\d+',el.get('bounds')))
+                    adb("shell","input","tap",str((x+r)//2),str((y+b)//2))
+                return
+        except (ET.ParseError,subprocess.SubprocessError):pass
+        time.sleep(.5)
+    try:
+        print([e.get('text') or e.get('content-desc') for e in ui().iter('node') if e.get('text') or e.get('content-desc')][:32])
+    except Exception:pass
+    print(adb('shell','dumpsys','window','windows').split('mCurrentFocus=')[-1][:125])
+    raise AssertionError('UI text missing: '+value)
+
+
+def wait_for(label,limit=480):
+    end=time.monotonic()+limit
+    while time.monotonic()<end:
+        labels=[e.get("text") for e in ui().iter("node") if e.get("text")]
+        print(labels[:8],flush=True)
+        if any(label in t for t in labels):return
+        if '未生成字幕' in labels or any('一键下载' in t for t in labels):break
+        time.sleep(4)
+    raise AssertionError(label)
+
+assert '1' in [adb('shell','getprop',s) for s in ('ro.kernel.qemu','ro.boot.qemu')]
+adb("shell","input","keyevent","82")
+visible("2038 MB")
+visible("手动导入",True)
+visible("ASR-ja.zip")
+visible("关闭",True)
+visible("日语音轨",True)
+visible("英语",True)
+visible("1419 MB",True)
+for _ in range(50):
+    lines=[e.get("text") for e in ui().iter("node") if e.get("text")]
+    print(lines[:5],flush=True)
+    if any("Hy-MT3.gguf" in t and "%" in t for t in lines):
+        visible("暂停下载",True)
+        break
+    assert not any("一键下载" in t for t in lines)
+visible("继续下载")
+adb("shell","am","force-stop","app.hibiki")
+adb("shell","am","start","-W","-n","app.hibiki/.MainActivity")
+visible("继续下载",True)
+time.sleep(2)
+wait_for("选择视频")
+log=adb("logcat","-d","-s","Hibiki:I")
+print(log[-1200:])
+assert re.search("HTTP 206 resume offset=[1-9]",log)
+adb("shell","cmd","connectivity","airplane-mode","enable")
+adb("shell","svc","wifi","disable")
+adb("shell","svc","data","disable")
+assert adb("shell","settings","get","global","airplane_mode_on")=="1"
+adb("shell","am","force-stop","app.hibiki")
+adb("shell","am","start","-W","-n","app.hibiki/.MainActivity")
+visible("选择视频")
+visible("英语音轨",True)
+visible("日语",True)
+visible("690 MB")
+visible("日语音轨",True)
+visible("英语",True)
+print("Cold start offline and shared model verified")
+adb("push","jfk.wav","/sdcard/Music/jfk.wav")
+adb("shell","am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file:///sdcard/Music/jfk.wav")
+time.sleep(3)
+records=adb("shell","content","query","--uri","content://media/external/audio/media","--projection","_id:_display_name")
+row=re.search(r"_id=(\d+), _display_name=jfk.wav",records)
+assert row,records[:300]
+uri="content://media/external/audio/media/"+row[1]
+print(adb("shell","am","start","-W","-a","android.intent.action.SEND","-n","app.hibiki/.MainActivity","-t","audio/wav","-d",uri,"--eu","android.intent.extra.STREAM",uri,"--grant-read-uri-permission"))
+visible("jfk.srt")
+visible("生成字幕",True)
+wait_for("字幕已生成",240)
+print("Offline subtitle generation OK")
