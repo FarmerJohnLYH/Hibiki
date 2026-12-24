@@ -19,15 +19,29 @@ final class FilesIO {
                     fd.getStartOffset(),threads);
         }
     }
-    static String name(Context c,Uri u){
+    static long duration(Context c,Uri u){
+        android.media.MediaMetadataRetriever r=null;
+        try{
+            r=new android.media.MediaMetadataRetriever();
+            r.setDataSource(c,u);
+            long ms=Long.parseLong(r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));
+            return ms>0?ms:-1;
+        }catch(Exception ignored){return -1;}
+        finally{if(r!=null)try{r.release();}catch(Exception ignored){}}
+    }
+    static String name(Context c,Uri u){return subtitleName(displayName(c,u));}
+    static String displayName(Context c,Uri u){
         String s=null;
         try(Cursor cur=c.getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
-            if(cur!=null&&cur.moveToFirst())s=cur.getString(0);
+            if(cur!=null&&cur.moveToFirst())s=cur.getString(cur.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME));
         }catch(Exception ignored){}
-        if(s==null||s.trim().isEmpty())s="字幕";
+        if(s==null||s.length()>4096||s.trim().isEmpty())return "";
+        return s.replaceAll("[/\\\\\\p{Cntrl}\\p{Cf}&&[^\\u200d]]","_").trim();
+    }
+    static String subtitleName(String s){
         int n=s.lastIndexOf('.');
         if(n>0)s=s.substring(0,n);
-        s=s.replaceAll("[/\\\\\\p{Cntrl}]","_").trim();
+        s=s.trim();
         return (s.length()==0?"字幕":s)+".srt";
     }
     static String parent(Uri u){

@@ -25,7 +25,7 @@ def obtain(stream, target, expected):
         os.link(p,target)
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('apk',type=Path,nargs='?', help='Use a signed Hibiki 1.1.0 APK, or a compatible model donor. Each extracted file is pinned.')
+    ap.add_argument('apk',type=Path,nargs='?', help='Use a signed Hibiki 1.1.1 APK, or a compatible model donor. Each extracted file is pinned.')
     ap.add_argument('--local-libs',type=Path,help='Read dependencies here instead of downloading')
     args=ap.parse_args()
     with (zipfile.ZipFile(args.apk) if args.apk else contextlib.nullcontext()) as packaged:

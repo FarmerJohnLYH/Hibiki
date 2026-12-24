@@ -2,7 +2,6 @@ package app.hibiki;
 import android.app.*;
 import android.content.*;
 import android.content.pm.ServiceInfo;
-import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.*;
 import java.util.*;
@@ -20,6 +19,7 @@ public final class Job extends Service {
     private static final int NOTICE=101;
     private static final String CHANNEL="subtitles";
     static final String ENGLISH="app.hibiki.EXTRA_ENGLISH";
+    static final String SOURCE_NAME="app.hibiki.EXTRA_SOURCE_NAME", DURATION="app.hibiki.EXTRA_DURATION";
     private boolean english;
     private long lastNotify;
     private volatile boolean timedOut;
@@ -57,7 +57,9 @@ public final class Job extends Service {
             lock.acquire(6*3600000L);
             english=i.getBooleanExtra(ENGLISH,false);
             final Uri u=i.getData();
-            worker=new Thread(()->runJob(u),"subtitle-worker");
+            String display=i.getStringExtra(SOURCE_NAME);
+            long duration=i.getLongExtra(DURATION,-1);
+            worker=new Thread(()->runJob(u,display,duration),"subtitle-worker");
             worker.start();
         }catch(Throwable e){worker=null;fail("无法启动后台处理，请回到应用重试。");stopSelf();}
         return START_NOT_STICKY;
@@ -157,14 +159,12 @@ public final class Job extends Service {
             }finally{activeMt=null;}
             return zh;
     }
-    private void runJob(Uri u){
+    private void runJob(Uri u,String display,long duration){
         int finish=ERROR;
         String finalMsg="";
         try{
-            check();file=u;name=FilesIO.name(this,u);
-            long duration=-1;MediaMetadataRetriever r=new MediaMetadataRetriever();
-            try{r.setDataSource(this,u);duration=Long.parseLong(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));}
-            catch(Exception ignored){}finally{try{r.release();}catch(Exception ignored){}}
+            check();file=u;name=display==null?FilesIO.name(this,u):FilesIO.subtitleName(display);
+            if(duration<=0)duration=FilesIO.duration(this,u);
             report("正在读取音轨",-1);
             List<Cue> jp=recognize(u,duration);
             check();

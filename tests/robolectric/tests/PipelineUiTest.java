@@ -30,6 +30,10 @@ public class PipelineUiTest {
             assertEquals(Intent.ACTION_OPEN_DOCUMENT,shadowOf(a).getNextStartedActivity().getAction());
             Uri picked=FlowTest.doc("primary:Movies/日本語.wav");
             a.onActivityResult(MainActivity.OPEN,Activity.RESULT_OK,new Intent().setData(picked));
+            assertEquals(Job.IDLE,Job.state);
+            assertNull(shadowOf((android.app.Application)a.getApplication()).getNextStartedService());
+            FlowTest.awaitFile(a);
+            a.review.generate.performClick();
             assertEquals(Job.msg,Job.RUN,Job.state);
             Intent service=shadowOf((android.app.Application)a.getApplication()).getNextStartedService();
             assertEquals(picked,service.getData());
