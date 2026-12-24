@@ -1,0 +1,10 @@
+{
+  "hy2": {
+    "sha256": "dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699",
+    "revision": "6c541cd9ceb0f6ae60efb2c29fb597a498203db1"
+  },
+  "sakura-small": {
+    "sha256": "e1c4e5f0c2bfe71ae8f63b9f051b7179b97405c45cdf5c2ce2a127b340e88967",
+    "revision": "2c379b2814d83822bc734dbd871a9b20387b5776"
+  }
+}

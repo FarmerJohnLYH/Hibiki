@@ -8,24 +8,66 @@ on:
       - 'tests/translation/**'
 permissions:
   contents: read
+  actions: read
 jobs:
-  seq2seq:
-    name: MT ${{ matrix.model }}
+  comparison:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        model: [nllb06, nllb13, m2m04, m2m12, opus-en]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-jni
+          path: native/out/linux
+          github-token: ${{ github.token }}
+          run-id: 51543637222
       - run: |
-          python3 -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.8.0
-          python3 -m pip install -q transformers==4.55.4 sentencepiece==0.2.1 sacrebleu==2.5.1 sacremoses==0.1.1 protobuf
-          python3 -u tests/translation/seq2seq.py "${{ matrix.model }}"
+          python3 -m pip install -q sacrebleu==2.5.1
+          python3 -u tests/translation/compare_apk.py
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs out/translation/comparison/Hibiki-1.1.0.apk | grep '4a289d0cfde777238ed0e7840272bb050ff4c1b7b9b854274f69aed10e5c4ee9'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-comparison
+          path: out/translation/comparison/comparison.json
+          retention-days: 10
+  benchmark:
+    name: MT ${{ matrix.model }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix:
+        model: [llama-1, llama-3, llama-8, q3-8, q25-3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-jni
+          path: native/out/linux
+          github-token: ${{ github.token }}
+          run-id: 51543637222
+      - name: Translate and score
+        run: |
+          python3 -m pip install -q sacrebleu==2.5.1
+          lscpu | grep -i 'Model name'
+          python3 -u tests/translation/run.py "${{ matrix.model }}"
+      - name: Show JVM failure category
+        if: failure()
+        run: |
+          grep -hE '^# ( SIG|Problematic frame|C  )' hs_err_pid*.log 2>/dev/null | head -n 5 || true
       - uses: actions/upload-artifact@v4
         with:
           name: results-${{ matrix.model }}
