@@ -49,6 +49,40 @@ public final class ReviewTest {
         check(input("聞いてみた。").equals("聞いてみた。"));
         check(!accept("聞いてこれが最後だ","听说这是最后一次。","那是最后一次。"));
         check(!needsRetry("",""));
+        // Clause-final command and clause-internal negation must be checked independently.
+        check(needsRetry("急いでいないけど、先に行くなよ。","我不着急，你先去吧。"));
+        check(!accept("急いでいないけど、先に行くなよ。","我不着急，你先去吧。","我不着急，你先走。"));
+        check(accept("急いでいないけど、先に行くなよ。","我不着急，你先去吧。","我不着急，但你别先走。"));
+        check(!needsRetry("窓を開けるな。","不要打开窗户。"));
+        check(!needsRetry("早く寝たいな。","真想早点睡。"));
+        check(!needsRetry("雨が降るな。","要下雨了。"));
+        check(!needsRetry("いい匂いがするな。","真香啊。"));
+        check(!needsRetry("最近はよく見るな。","最近经常看到啊。"));
+        check(needsRetry("そんな話をするな。","这事特别值得说。"));
+        check(!accept("そんな話をするな。","这事特别值得说。","这事特别值得说一下。"));
+        check(needsRetry("あれって何?","这是那个。"));
+        check(accept("あれって何?","这是那个。","那是什么？"));
+        check(!accept("あれって何?","这是那个。","就那样。"));
+        check(!needsRetry("あれって何？","那是什么？"));
+        check(spoken("あの人に、あの、伝えて。").equals("あの人に、伝えて。"));
+        check(spoken("えっと、あの、待って。").equals("待って。"));
+        check(spoken("君に、こう、お願いして、こう、頼んだ。").equals("君に、お願いして、頼んだ。"));
+        check(spoken("手を、こう、こう、押す。").equals("手を、こう、こう、押す。"));
+        check(spoken("こう、折るんだよ。").equals("こう、折るんだよ。"));
+        check(spoken("え、弟とってこと？").equals("え、弟と一緒ってこと？"));
+        check(spoken("荷物をとってこと？").equals("荷物をとってこと？"));
+        check(spoken("一人ってこと?").equals("一人ってこと?"));
+        check(NativeMt.English.lostNegative("I didn't see it.","我看到了。"));
+        check(!NativeMt.English.lostNegative("I didn't see it.","我没看到。"));
+        check(!NativeMt.English.lostNegative("I can't wait to go!","我迫不及待想去！"));
+        check(NativeMt.English.lostNegative("He’ll never make it.","他会赶到的。"));
+        check(!NativeMt.English.lostNegative("Why don't we go?","我们去吧？"));
+        check(!NativeMt.English.lostNegative("Not only that.","而且。"));
+        check(NativeMt.English.untranslated("I can see it.","I can see it."));
+        check(!NativeMt.English.untranslated("I can see it.","我看得见。"));
+        check(!NativeMt.English.untranslated("New York","New York"));
+        check(NativeMt.English.cut("Come back. Take care.")==10);
+        check(NativeMt.English.cut("Read the blue book")==9);
         System.out.println("Review checks passed: "+n);
     }
 }

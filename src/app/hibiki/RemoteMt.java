@@ -58,8 +58,14 @@ final class RemoteMt implements Mt,ServiceConnection {
         catch(Exception e){failed=true;cancel();f.cancel(true);throw e;}
     }
     @Override public String translate(String text)throws Exception{
-        String result=call(ModelService.RUN,text,null,120);
-        if(result.isEmpty()||result.contains("[日]")||result.contains("-->")||result.contains("\n")||
+        return request(ModelService.RUN,text);
+    }
+    @Override public String translateEnglish(String text)throws Exception{
+        return request(ModelService.RUN_EN,text);
+    }
+    private String request(int method,String text)throws Exception{
+        String result=call(method,text,null,120);
+        if(result.isEmpty()||result.contains("[日]")||result.contains("[英]")||result.contains("-->")||result.contains("\n")||
            result.contains("\r")||result.length()>3*text.length()+24)throw new IOException();
         return result;
     }

@@ -134,7 +134,7 @@ public class ModelTest {
                 if(code==ModelService.CANCEL)return true;
                 String s=input.readString();
                 if(code==ModelService.LOAD)assertEquals("QWEN",s);
-                output.writeInt(1);output.writeString(code==ModelService.RUN?"译文":"");
+                output.writeInt(1);output.writeString(code==ModelService.RUN?"译文":code==ModelService.RUN_EN?"英语译文":"");
                 return true;
             }
         };
@@ -147,6 +147,7 @@ public class ModelTest {
         };
         try(Mt t=RemoteMt.load(app,part,Gguf.Family.QWEN)){
             assertEquals("译文",t.translate("日本語"));
+            assertEquals("英语译文",t.translateEnglish("English"));
             conn[0].onServiceDisconnected(null);
             try{t.translate("日本語");fail();}catch(Exception expected){}
         }

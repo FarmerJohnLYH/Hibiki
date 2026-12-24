@@ -46,7 +46,8 @@ public final class Asr implements AutoCloseable {
     public synchronized List<Cue> recognize(float[] pcm, long offsetMs) throws Exception {
         HaasAsr.check();
         if (closed) throw new IllegalStateException("日语识别器已关闭。");
-        if (pcm.length < 320 || quiet(pcm)) return new ArrayList<>();
+        float gain = inputGain(pcm);
+        if (gain == 0) return new ArrayList<>();
         try {
             int left = Math.max(0, (MIN_CLIP - pcm.length) / 2);
             float[] input = pcm;
@@ -54,6 +55,10 @@ public final class Asr implements AutoCloseable {
                 // Only an isolated short input is padded. Interior replies keep the full context.
                 input = new float[MIN_CLIP];
                 System.arraycopy(pcm, 0, input, left, pcm.length);
+            }
+            if (gain > 1) {
+                if (input == pcm) input = pcm.clone();
+                for (int i = left; i < left + pcm.length; i++) input[i] *= gain;
             }
             HaasAsr.Result result = engine.transcribe(input);
             if (result.text.isEmpty()) return new ArrayList<>();
@@ -78,17 +83,28 @@ public final class Asr implements AutoCloseable {
     }
 
     // Reject digitally silent input and brief low-level, low-contrast background beds.
-    private static boolean quiet(float[] x) {
+    private static float inputGain(float[] x) {
+        if(x.length<320)return 0;
+        float peak=0;
         double energy=0,low=Double.POSITIVE_INFINITY,high=0;
         for(int i=0;i<x.length;i+=320){
             int end=Math.min(i+320,x.length);
             double e=0;
-            for(int j=i;j<end;j++) e+=x[j]*x[j];
+            for(int j=i;j<end;j++){
+                float v=x[j];
+                e+=v*v;
+                peak=Math.max(peak,Math.abs(v));
+            }
             energy+=e;
             if(end-i==320){low=Math.min(low,e/320);high=Math.max(high,e/320);}
         }
-        if(energy<=1e-10*x.length) return true;
-        return x.length<5*RATE && low<Double.POSITIVE_INFINITY && energy<1e-5*x.length && high<1e-4 && high<316.23*low;
+        if(energy<=1e-10*x.length) return 0;
+        if(x.length<5*RATE && energy<1e-5*x.length && high<1e-4 && high<316.23*low) return 0;
+        // Preamplify only very soft, dynamic material. Keep the original gate ahead of
+        // gain so a steady noise floor cannot become speech through normalization.
+        if(peak<0.0625f && high>=316.23*low && high>0)
+            return Math.min(32f,0.25f/peak);
+        return 1;
     }
 
     private static final class Token {

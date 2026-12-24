@@ -1,6 +1,6 @@
 """Verify signed-release contents. Use apksigner separately for signatures."""
 from pathlib import Path
-from zipfile import ZipFile,ZIP_STORED
+from zipfile import ZipFile,ZIP_STORED,ZIP_DEFLATED
 import sys,hashlib,struct
 root=Path(__file__).resolve().parents[1]
 with ZipFile(sys.argv[1]) as z, open(sys.argv[1],"rb") as binary:
@@ -10,9 +10,13 @@ with ZipFile(sys.argv[1]) as z, open(sys.argv[1],"rb") as binary:
         if not p.is_file():continue
         key=p.relative_to(root).as_posix()
         info=z.getinfo(key)
-        assert info.compress_type==ZIP_STORED
+        compressed=key.startswith(('assets/english/','assets/asr/')) and info.file_size<100_000_000
+        assert info.compress_type==(ZIP_DEFLATED if compressed else ZIP_STORED)
         with z.open(key) as f,p.open('rb') as local:
             assert hashlib.file_digest(f,'sha256').digest()==hashlib.file_digest(local,'sha256').digest()
+    assert {k for k in z.namelist() if k.startswith('assets/english/')} == {
+        'assets/english/'+n for n in ('tokens.txt','encoder-epoch-99-avg-1.int8.onnx',
+        'decoder-epoch-99-avg-1.int8.onnx','joiner-epoch-99-avg-1.int8.onnx')}
     expected_asr = {'encoder.onnx','encoder_weights.bin','decoder_step.onnx','decoder_joint.onnx',
                     'config.json','mel_window.f32','mel_filterbank.f32','vocab.json'}
     assert {k for k in z.namelist() if k.startswith('assets/asr/')} == {'assets/asr/'+p for p in expected_asr}

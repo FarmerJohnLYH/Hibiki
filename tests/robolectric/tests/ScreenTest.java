@@ -25,7 +25,7 @@ public class ScreenTest {
             try (OutputStream out=new FileOutputStream("tmp/Hibiki-api35.png")){
                 assertTrue(bmp.compress(Bitmap.CompressFormat.PNG,100,out));
             }
-            System.out.println("Screen dimensions "+w+" x "+h+", supports CJK "+a.title.getPaint().hasGlyph("映"));
+            System.out.println("Screen dimensions "+w+" x "+h+", supports CJK "+a.title.getPaint().hasGlyph("离"));
         }
     }
 }

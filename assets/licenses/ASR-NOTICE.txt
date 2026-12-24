@@ -17,3 +17,9 @@ Hibiki bundles offline model weights and ONNX Runtime. No evaluation recordings 
 ONNX Runtime 1.22.0, Microsoft Corporation, MIT license.
 https://github.com/microsoft/onnxruntime
 See ASR-ONNXRuntime-MIT.txt and ASR-ONNXRuntime-ThirdParty.txt.
+
+English speech recognition
+Zipformer2 non-streaming English transducer INT8 by k2-fsa and contributors.
+https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/tree/11a70a47ec5fd969c17b8d0818681d222a147781
+The encoder, decoder, joiner and token list are redistributed unmodified.
+License: Apache 2.0. See ASR-Apache-2.0.txt.

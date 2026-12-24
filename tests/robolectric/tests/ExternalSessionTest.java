@@ -41,7 +41,7 @@ public class ExternalSessionTest {
         ShadowContentResolver.registerProviderInternal("test.external",provider);
         try{
             Models.reset(app);
-            Models.start(app,Uri.parse("content://test.external/import.gguf"));
+            Models.start(app,Uri.parse("content://test.external/import.gguf"),true);
             Thread t=Models.worker;
             if(t!=null)t.join(180000);
             assertNull(Models.worker);
@@ -54,6 +54,7 @@ public class ExternalSessionTest {
             String y=mt.translate("明日は雨が降りません。");
             System.out.println(family+" "+x+" "+y);
             assertTrue(Models.passes(x));assertTrue(Models.negation(y));
+            assertTrue(Models.negation(mt.translateEnglish("It will not rain tomorrow.")));
             }
         }finally{Models.reset(app);ctl.destroy();}
     }

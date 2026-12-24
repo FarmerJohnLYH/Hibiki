@@ -1,10 +1,10 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.hibiki" android:versionCode="6" android:versionName="1.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.hibiki" android:versionCode="7" android:versionName="1.1.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
-    <application android:label="映译" android:icon="@drawable/mark" android:theme="@style/AppTheme"
+    <application android:label="@string/app_name" android:icon="@drawable/mark" android:theme="@style/AppTheme"
         android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:extractNativeLibs="false" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>

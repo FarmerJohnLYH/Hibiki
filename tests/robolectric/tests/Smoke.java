@@ -16,7 +16,7 @@ public class Smoke {
  @Test public void launch() {
     try (ActivityController<MainActivity> ctrl = Robolectric.buildActivity(MainActivity.class).setup()) {
       MainActivity a=ctrl.get();
-      assertEquals("映译",a.title.getText().toString());
+      assertEquals("离线视频字幕",a.title.getText().toString());
       assertEquals("选择视频",a.primary.getText().toString());
       assertEquals(View.GONE,a.bar.getVisibility());
       assertEquals(Job.IDLE,Job.state);

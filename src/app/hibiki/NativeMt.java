@@ -43,6 +43,30 @@ public final class NativeMt implements Mt {
         private static final String ACCURATE="将以下日语对白准确翻译为简体中文，忠实保留原文的否定、人物关系、专名和数字。只输出流畅的字幕译文：\n\n";
         private static final String NEGATIVE="请将下列日语翻译为简体中文，保留否定的原意，只输出字幕译文：\n\n";
         private static final String NUMERIC="将以下日语对白准确翻译为简体中文，保留所有阿拉伯数字和单位，只输出译文：\n\n";
+        private static final String FORBID="请将这句日语口语译为简体中文。句末是禁止命令，请用“别”或“不要”明确表达，只输出字幕译文：\n\n";
+        private static final String ASK="请将这句日语疑问句准确译为简体中文，保留提问意图，直接输出字幕译文：\n\n";
+        // Sentence-final な also marks observations, so avoid guessing based on inflection alone.
+        private static final Pattern BAN=Pattern.compile(
+            "(?:言う|行く|来る|動く|触る|見る|離す|近づく|逃げる|しゃべる|喋る|ふざける|諦める|忘れる|開ける|振り返る|させる|する|入る|出す|押す)な(?:よ|ってば)?[！!。.]*$");
+        private static final Pattern OBSERVATION=Pattern.compile(
+            "(?:がする|よく(?:見る|行く|来る|言う))な[。.]?$");
+        private static final Pattern PROHIBITION=Pattern.compile("(?:(?<![特分区离告性])别|不要|不可|不得|禁止|不许|不能|不准|不可以|勿|休想|莫|甭|千万不)[^。！？!?，,]*[。！？!.]*$");
+        private static final Pattern QUESTION=Pattern.compile("[?？][！!。]*$");
+        private static final Pattern COMPANION=Pattern.compile(
+            "(?:家族|両親|親|母|父|母さん|父さん|友達|友だち|友人|仲間|先生|子供|子ども|彼女|姉|妹|兄|弟|同僚|みんな|皆)と(?=ってこと[?？]$)");
+        private static final Pattern HESITATION=Pattern.compile("(?:^|(?<=、))(?:えっ?と+|ええと|えーと|あの[ーぉ]*|うーんと)、(?=.)");
+        private static final Pattern INSTRUCTION=Pattern.compile("こう、?(?:し|す|や|い|いう|押|回|引|使|切|動|持|書|描|折|走|見|言|曲|取|変|出)");
+        // Preserve a single こう ('like this') and demonstratives that introduce an instruction.
+        static String spoken(String jp){
+            String clean=HESITATION.matcher(jp).replaceAll("");
+            if(!INSTRUCTION.matcher(clean).find() && clean.indexOf("、こう、")>=0 &&
+                    (clean.indexOf("こう")!=clean.lastIndexOf("こう")||clean.contains("、こう、なんか、"))){
+                clean=clean.replace("、こう、なんか、","、").replace("、こう、","、").replaceAll("、こう[。]$","。");
+            }
+            java.util.regex.Matcher m=COMPANION.matcher(clean);
+            if(m.find())clean=clean.substring(0,m.end())+"一緒"+clean.substring(m.end());
+            return clean.length()<3?jp:clean;
+        }
         private static final Pattern NUM=Pattern.compile("[0-9]+(?:[.][0-9]+)?");
         private static final Pattern DENIAL=Pattern.compile("^(?:ううん|いいえ|違う(?:よ|んだ)|ちがう(?:よ|んだ))[。！!.]*$");
         private static final Pattern NEG_JA=Pattern.compile(
@@ -75,11 +99,13 @@ public final class NativeMt implements Mt {
             while(m.find())n++;
             return n;
         }
-        private static final int NUMBER=1, NEG=2, ROLE=4, QUOTE=8, PAUSE=16;
+        private static final int NUMBER=1, NEG=2, ROLE=4, QUOTE=8, PAUSE=16, BAN_END=32, ASK_END=64;
         private static int issues(String jp,String zh){
             int mask=0;
             if(missingNumber(jp,zh))mask|=NUMBER;
             if((DENIAL.matcher(jp).matches()||NEG_JA.matcher(jp).find()&&!INDIRECT.matcher(jp).find()) && negatives(zh)==0)mask|=NEG;
+            if(BAN.matcher(jp).find()&&!OBSERVATION.matcher(jp).find()&&!PROHIBITION.matcher(zh).find())mask|=BAN_END;
+            if(QUESTION.matcher(jp).find()&&!QUESTION.matcher(zh).find())mask|=ASK_END;
             if(QUOTED.matcher(jp).find())mask|=QUOTE;
             if(POLITE.matcher(jp).find()&&IMPERATIVE.matcher(zh).find())mask|=ROLE;
             if(BREAK.matcher(jp).find())mask|=PAUSE;
@@ -94,15 +120,15 @@ public final class NativeMt implements Mt {
             int old=issues(jp,first),now=issues(jp,other);
             if(old==0||(now&~old)!=0||other.length()*2+3<first.length())return false;
             // Do not fix a secondary issue by losing an amount, a question or an explicit negation.
-            if((now&(NUMBER|NEG|ROLE))!=0)return false;
-            if((jp.endsWith("？")||jp.endsWith("?")) &&
-                    first.matches(".*[?？]$")&&!other.matches(".*[?？]$"))return false;
+            if((now&(NUMBER|NEG|ROLE|BAN_END|ASK_END))!=0)return false;
             if((old&QUOTE)!=0)return negatives(other)>=2 && other.contains("说");
             if((old&PAUSE)!=0)return SHORT_COMMAND.matcher(other).find();
             return true;
         }
         static String prompt(String jp,String first){
             int mask=issues(jp,first);
+            if((mask&BAN_END)!=0)return FORBID;
+            if((mask&ASK_END)!=0)return ASK;
             if((mask&(NEG|QUOTE))!=0)return NEGATIVE;
             if((mask&NUMBER)!=0)return NUMERIC;
             if((mask&PAUSE)!=0)return DIRECT;
@@ -130,32 +156,68 @@ public final class NativeMt implements Mt {
             throw e;
         }
     }
-    public String translate(String text)throws InterruptedException{
-        return translate(safe(text),0);
+    static final class English{
+        private static final String RETRY="请把下面的英语对白译为自然的简体中文，保留否定、问句和数字，只输出译文，不要附上英文或解释：\n\n";
+        private static final Pattern HAN=Pattern.compile("[一-龯]");
+        private static final Pattern WORDS=Pattern.compile("(?i)[a-z]+(?:[ '\u2019-]+[a-z]+){3,}");
+        private static final Pattern NEG=Pattern.compile("(?i)\\b(?:never|nobody|nothing|cannot|not|no[ -]one)\\b|n['’]t\\b");
+        private static final Pattern SPECIAL=Pattern.compile("(?i)\\bnot (?:just|only|until|necessarily)|n['’]t (?:forget|mind|have to|you think)|why (?:not|don['’]t)|can['’]t wait");
+        static boolean untranslated(String en,String zh){
+            return zh.isEmpty()||(!HAN.matcher(zh).find()&&WORDS.matcher(en).find());
+        }
+        static boolean lostNegative(String en,String zh){
+            return NEG.matcher(en).find()&&!SPECIAL.matcher(en).find()&&Review.negatives(zh)==0;
+        }
+        static int cut(String s){
+            int mid=s.length()/2,radius=Math.min(36,mid/2);
+            int phrase=-1,word=-1;
+            for(int k=mid-radius;k<=mid+radius;k++){
+                if(s.charAt(k)!=' ')continue;
+                if(word<0||Math.abs(k-mid)<Math.abs(word-mid))word=k;
+                if(k>0&&".!?;,".indexOf(s.charAt(k-1))>=0 &&
+                        (phrase<0||Math.abs(k-mid)<Math.abs(phrase-mid)))phrase=k;
+            }
+            return phrase>=0?phrase:word>=0?word+1:mid;
+        }
     }
-    private String translate(String s,int depth)throws InterruptedException{
+    public String translate(String text)throws InterruptedException{
+        String s=safe(text);
+        return translate(builtin?Review.spoken(s):s,0,false);
+    }
+    public String translateEnglish(String text)throws InterruptedException{
+        return translate(safe(text),0,true);
+    }
+    private String translate(String s,int depth,boolean english)throws InterruptedException{
         if(s.isEmpty())return "";
-        if(s.length()<=135){
+        if(s.length()<=(english ? 260 : 135)){
             String out=infer(s,DIRECT);
-            if(!out.isEmpty()){
+            if(english){
+                boolean missing=English.untranslated(s,out);
+                if(!missing&&(!builtin||!English.lostNegative(s,out)))return out;
+                String other=infer(s,English.RETRY);
+                if(!English.untranslated(s,other)&&(missing||
+                    !English.lostNegative(s,other)&&!Review.missingNumber(s,other)))return other;
+                if(!missing)return out;
+            }else if(!out.isEmpty()){
                 if(builtin&&Review.needsRetry(s,out)){
                     String other=infer(Review.input(s),Review.prompt(s,out));
                     if(Review.accept(s,out,other))return other;
                 }
                 return out;
+            }else{
+                out=infer(s,RETRY);
+                if(!out.isEmpty())return out;
             }
-            out=infer(s,RETRY);
-            if(!out.isEmpty())return out;
         }
         if(s.length()>=12&&depth<4){
-            int k=s.length()/2;
-            for(int i=0;i<Math.min(k-1,16);i++){
+            int k=english?English.cut(s):s.length()/2;
+            if(!english)for(int i=0;i<Math.min(k-1,16);i++){
                 if("、。？！?!「」 ".indexOf(s.charAt(k-i-1))>=0){ k-=i; break; }
                 if("、。？！?!「」 ".indexOf(s.charAt(k+i-1))>=0){ k+=i; break; }
             }
             if(Character.isLowSurrogate(s.charAt(k)))k++;
-            return translate(s.substring(0,k),depth+1)+" "+translate(s.substring(k),depth+1);
+            return translate(s.substring(0,k).trim(),depth+1,english)+" "+translate(s.substring(k).trim(),depth+1,english);
         }
-        return "[日] "+s;
+        return (english?"[英] ":"[日] ")+s;
     }
 }

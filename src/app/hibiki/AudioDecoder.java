@@ -29,6 +29,9 @@ public final class AudioDecoder {
     }
 
     public static void decode(Context ctx, Uri uri, Sink sink) throws Exception {
+        decode(ctx,uri,sink,false);
+    }
+    public static void decode(Context ctx, Uri uri, Sink sink, boolean english) throws Exception {
         // Only count PCM actually accepted by the caller. The resampler may
         // still hold a partial block when the platform codec service fails.
         final class Delivery implements Sink {
@@ -44,12 +47,12 @@ public final class AudioDecoder {
         }
         Delivery delivery = new Delivery();
         try {
-            decodeOnce(ctx, uri, delivery, true);
+            decodeOnce(ctx, uri, delivery, true, english);
         } catch (RetryableCodecFailure first) {
             checkCancelled();
             Thread.sleep(350);
             delivery.discard = delivery.delivered;
-            decodeOnce(ctx, uri, delivery, false);
+            decodeOnce(ctx, uri, delivery, false, english);
             if (delivery.discard != 0) throw new IOException("备用音轨长度异常，请检查文件。");
         }
     }
@@ -58,7 +61,7 @@ public final class AudioDecoder {
         RetryableCodecFailure(Exception cause) { super(cause); }
     }
 
-    static void decodeOnce(Context ctx, Uri uri, Sink sink, boolean retry) throws Exception {
+    static void decodeOnce(Context ctx, Uri uri, Sink sink, boolean retry, boolean english) throws Exception {
         checkCancelled();
         MediaExtractor ex = new MediaExtractor();
         try {
@@ -77,7 +80,7 @@ public final class AudioDecoder {
                 if (type.startsWith("video/") && video < 0) video = i;
                 if (!type.startsWith("audio/")) continue;
                 int rank = rank(format.getString(MediaFormat.KEY_LANGUAGE),
-                        number(format, MediaFormat.KEY_IS_DEFAULT, 0) != 0);
+                        number(format, MediaFormat.KEY_IS_DEFAULT, 0) != 0, english);
                 if (rank > best) {
                     best = rank;
                     audio = i;
@@ -114,10 +117,15 @@ public final class AudioDecoder {
     }
 
     static int rank(String language, boolean preferred) {
+        return rank(language,preferred,false);
+    }
+    static int rank(String language, boolean preferred, boolean english) {
         String lang = language == null ? "" : language.trim().toLowerCase(Locale.ROOT).replace('_', '-');
         boolean ja = lang.equals("ja") || lang.equals("jpn") || lang.startsWith("ja-")
                 || lang.startsWith("jpn-") || lang.equals("japanese") || lang.equals("日本語");
-        return (ja ? 2 : 0) + (preferred ? 1 : 0);
+        boolean en = lang.equals("en") || lang.equals("eng") || lang.startsWith("en-")
+                || lang.startsWith("eng-") || lang.equals("english") || lang.equals("英语");
+        return ((english ? en : ja) ? 2 : 0) + (preferred ? 1 : 0);
     }
 
     private static int number(MediaFormat f, String key, int fallback) {

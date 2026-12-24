@@ -8,7 +8,7 @@ import android.os.*;
  * A client passes a read-only descriptor and one cue per request, never a URI. */
 public final class ModelService extends Service {
     static final String API="app.hibiki.IMt";
-    static final int LOAD=IBinder.FIRST_CALL_TRANSACTION, RUN=LOAD+1, CANCEL=LOAD+2, CLOSE=LOAD+3;
+    static final int LOAD=IBinder.FIRST_CALL_TRANSACTION, RUN=LOAD+1, CANCEL=LOAD+2, CLOSE=LOAD+3, RUN_EN=LOAD+4;
     private volatile NativeMt current;
     private final Object work=new Object();
     private volatile boolean stopped,aborted;
@@ -20,7 +20,7 @@ public final class ModelService extends Service {
     }
     private final Binder endpoint=new Binder(){
         @Override protected boolean onTransact(int code,Parcel in,Parcel out,int flags)throws RemoteException{
-            if(code<LOAD||code>CLOSE)return super.onTransact(code,in,out,flags);
+            if(code<LOAD||code>RUN_EN)return super.onTransact(code,in,out,flags);
             in.enforceInterface(API);
             if(code==CANCEL){
                 aborted=true;
@@ -42,10 +42,10 @@ public final class ModelService extends Service {
                             current=new NativeMt("/proc/self/fd/"+fd.getFd(),type,threads);
                             if(stopped||aborted){closeModel();throw new IllegalStateException();}
                         }
-                    }else if(code==RUN){
+                    }else if(code==RUN||code==RUN_EN){
                         String input=in.readString();
                         if(input==null||input.length()>4096||current==null)throw new IllegalStateException();
-                        value=current.translate(input);
+                        value=code==RUN_EN?current.translateEnglish(input):current.translate(input);
                     }else closeModel();
                     out.writeInt(1);out.writeString(value);
                 }catch(Throwable error){out.writeInt(0);}

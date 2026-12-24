@@ -36,7 +36,8 @@ public class JobInferenceTest {
                 assertEquals(0,fd.getStartOffset()%32);
                 System.out.println("GGUF offset "+fd.getStartOffset());
             }
-            int status=j.onStartCommand(new Intent().setData(Uri.parse("content://test.hibiki/ja")),0,1);
+            boolean english="en".equals(System.getenv("HIBIKI_LANGUAGE"));
+            int status=j.onStartCommand(new Intent().putExtra(Job.ENGLISH,english).setData(Uri.parse("content://test.hibiki/ja")),0,1);
             assertEquals(Service.START_NOT_STICKY,status);
             Thread run=Job.worker;
             assertNotNull(Job.msg,run);
@@ -52,6 +53,12 @@ public class JobInferenceTest {
             assertTrue(shadowOf(j).isStoppedBySelf());
             assertTrue(shadowOf(j).isForegroundStopped());
             assertTrue(Job.body.contains(" --> "));
+            assertFalse(Job.body.contains("[英]")||Job.body.contains("[日]"));
+            if(english){
+                assertTrue(new File(j.getNoBackupFilesDir(),"zipformer-en-20230626/tokens.txt").isFile());
+                assertFalse(new File(j.getNoBackupFilesDir(),"haas-ja-v15-int8").exists());
+                assertTrue(Job.body,Job.body.contains("家具")||Job.body.contains("灰尘"));
+            }
             assertEquals(Job.msg,corrupt,Job.msg.contains("改用内置模型"));
             assertTrue(new File(j.getNoBackupFilesDir(),"pending.srt").exists());
             String body=Job.body;

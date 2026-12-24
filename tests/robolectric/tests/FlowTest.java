@@ -31,10 +31,31 @@ public class FlowTest {
         ctx=RuntimeEnvironment.getApplication();
         Job.reset();Job.worker=null;Job.cancelled=false;Draft.discard(ctx);
     }
+    @Test public void selectedLanguagePersistsAndTravelsWithTask(){
+        ctx.getSharedPreferences("audio",Context.MODE_PRIVATE).edit().clear().commit();
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();
+            assertTrue(a.description.getText().toString().startsWith("日语"));
+            a.description.performClick();
+            AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            android.widget.ListView list=dialog.getListView();
+            list.performItemClick(list.getAdapter().getView(1,null,list),1,1);
+            assertTrue(a.english);
+            ctrl.recreate();a=ctrl.get();
+            assertTrue(a.english);assertTrue(a.description.getText().toString().startsWith("英语"));
+            a.begin(Uri.parse("content://test.hibiki/en"));
+            Intent job=shadowOf((Application)a.getApplication()).getNextStartedService();
+            assertTrue(job.getBooleanExtra(Job.ENGLISH,false));
+            assertFalse(a.description.isClickable());
+        } finally {
+            ctx.getSharedPreferences("audio",Context.MODE_PRIVATE).edit().clear().commit();
+            Job.reset();
+        }
+    }
     @Test public void stateMachineAndPicker(){
         try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctrl.get();
-            assertEquals("映译",a.title.getText().toString());
+            assertEquals("离线视频字幕",a.title.getText().toString());
             assertNull(shadowOf(a).getNextStartedActivity());
             a.primary.performClick();
             Intent picker=shadowOf(a).getNextStartedActivity();
@@ -49,7 +70,7 @@ public class FlowTest {
             Job.progress=61;a.refresh();assertEquals(61,a.bar.getProgress());
             a.primary.performClick(); assertTrue(Job.cancelled);assertFalse(a.primary.isEnabled());
             Job.state=Job.ERROR;Job.msg="无法识别";a.refresh();
-            assertTrue(a.primary.isEnabled());assertEquals(Job.msg,a.description.getText().toString());
+            assertTrue(a.primary.isEnabled());assertEquals(Job.msg,a.hint.getText().toString());
             Job.state=Job.READY;Job.file=doc("primary:Movies/测试.mp4");Job.body=SAMPLE;a.refresh();
             assertEquals("字幕已生成",a.title.getText().toString());
             assertEquals(View.VISIBLE,a.secondary.getVisibility());

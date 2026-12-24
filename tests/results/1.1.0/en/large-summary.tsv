@@ -1,0 +1,4 @@
+group	clips	ref_words	substitutions	deletions	insertions	edits	WER_pct	exact	blank
+test-clean	30	464	7	1	1	9	1.940	24	0
+test-other	30	442	12	1	2	15	3.394	20	0
+combined	60	906	19	2	3	24	2.649	44	0

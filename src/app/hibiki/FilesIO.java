@@ -13,7 +13,7 @@ final class FilesIO {
     static NativeMt translator(Context context)throws IOException{
         try(AssetFileDescriptor fd=context.getAssets().openFd("mt/ja-zh.gguf")){
             if(fd.getLength()!=1348432160L || fd.getStartOffset()%32!=0)
-                throw new IOException("翻译模型不完整，请重新安装映译。");
+                throw new IOException("翻译模型不完整，请重新安装应用。");
             int threads=Math.max(1,Math.min(4,Runtime.getRuntime().availableProcessors()));
             return new NativeMt("/proc/self/fd/"+fd.getParcelFileDescriptor().getFd(),
                     fd.getStartOffset(),threads);

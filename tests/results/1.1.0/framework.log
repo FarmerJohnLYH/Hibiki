@@ -1,0 +1,66 @@
+Linux host / Robolectric / release v1.1.0
+Earlier host runs terminated under memory pressure: en35, en26, ja26
+Reruns with disk-backed APK. Japanese reruns used a 2250 MiB maximum heap and periodic G1 collection.
+
+[ui]
+Time: 56.453
+OK (72 tests)
+
+[pipeline]
+MT -> SRT -> restored Activity -> save stream verified, bytes 115
+Time: 55.103
+OK (1 test)
+
+[external]
+Trial: 已切换到 Hy-MT
+Time: 29.163
+OK (1 test)
+
+[en26]
+GGUF offset 779360064
+Progress 正在准备离线英语模型
+Progress 识别英语  ·  00:00
+Progress 正在加载翻译模型
+Progress 翻译成中文  ·  1 / 1
+Progress 整理时间轴
+Time: 38.026
+OK (1 test)
+
+[en35]
+GGUF offset 779360064
+Progress 正在准备离线英语模型
+Progress 识别英语  ·  00:00
+Progress 正在加载翻译模型
+Progress 翻译成中文  ·  1 / 1
+Progress 整理时间轴
+Time: 39.906
+OK (1 test)
+
+[ja26]
+GGUF offset 779360064
+Progress 正在准备离线日语模型
+Progress 识别日语  ·  00:00
+Progress 正在加载翻译模型
+Progress 翻译成中文  ·  1 / 1
+Time: 74.732
+OK (1 test)
+
+[ja35]
+GGUF offset 779360064
+Progress 正在准备离线日语模型
+Progress 识别日语  ·  00:00
+Progress 正在加载翻译模型
+Progress 翻译成中文  ·  1 / 1
+Time: 65.311
+OK (1 test)
+
+AudioDecoder DSP and timeline checks passed
+Subtitles: OK (timestamps, UTF-8, CRLF, bilingual text, 2500-cue stress case)
+Dialogue boundaries and acknowledgments OK
+Review checks passed: 68
+empty, UTF-8, invalid byte, equal timestamp, spaces, punctuation and offset OK
+PASS low space, corrupted APK assets, read error, interruption, stale cleanup
+PASS first install, ms 4206
+PASS cached re-open, ms 0
+PASS same-length tamper detection and repair
+PASS sibling symlink rejected

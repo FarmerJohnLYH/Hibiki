@@ -75,17 +75,22 @@ final class Models {
     }
     interface Factory {Mt open(File f,Gguf.Family family)throws Exception;}
     static Gguf.Family verify(File part,File target,Factory factory)throws Exception{
+        return verify(part,target,factory,false);
+    }
+    static Gguf.Family verify(File part,File target,Factory factory,boolean english)throws Exception{
         check();
         Gguf.Family family=Gguf.inspect(part);
         status=family.label+"  ·  正在试译";
         try(Mt t=factory.open(part,family)){
-            if(!passes(t.translate("猫が好きです。"))||!negation(t.translate("明日は雨が降りません。")))throw new IOException("中文试译未通过，已保留原模型。");
+            if(!passes(english?t.translateEnglish("I like cats."):t.translate("猫が好きです。"))||
+               !negation(english?t.translateEnglish("It will not rain tomorrow."):t.translate("明日は雨が降りません。")))throw new IOException("中文试译未通过，已保留原模型。");
         }
         check();
         Files.move(part.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
         return family;
     }
-    static void start(Context source,Uri uri){
+    static void start(Context source,Uri uri){start(source,uri,false);}
+    static void start(Context source,Uri uri,boolean english){
         if(worker!=null)return;
         Context app=source.getApplicationContext();
         status="正在复制模型";notice="";
@@ -104,7 +109,7 @@ final class Models {
                 }
                 check();
                 status="正在检查模型";
-                label=verify(part,current(app),(f,type)->RemoteMt.load(app,f,type)).label;
+                label=verify(part,current(app),(f,type)->RemoteMt.load(app,f,type),english).label;
                 notice="已切换到 "+label;
             }catch(InterruptedException e){notice="已取消导入，原模型保持不变。";}
             catch(Throwable e){

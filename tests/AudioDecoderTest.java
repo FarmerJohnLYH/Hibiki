@@ -116,6 +116,9 @@ public class AudioDecoderTest {
             one(2,2,pcm(2).putShort((short)1));
             throw new AssertionError("bad PCM frame");
         } catch(IOException ok) {}
+        verify(AudioDecoder.rank("en-US",false,true)>AudioDecoder.rank("ja",true,true)
+                && AudioDecoder.rank("eng",true,true)>AudioDecoder.rank("en",false,true)
+                && AudioDecoder.rank("english",false,true)>AudioDecoder.rank("und",true,true),"English preference");
         verify(AudioDecoder.rank("ja-JP",false)>AudioDecoder.rank("en",true)
                 && AudioDecoder.rank("jpn",true)>AudioDecoder.rank("ja",false),"track rank");
         Thread.currentThread().interrupt();

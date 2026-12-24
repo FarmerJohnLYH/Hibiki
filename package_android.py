@@ -56,7 +56,7 @@ def prepare():
 
 
 def assemble():
-    # Write models uncompressed for AssetManager.openFd and memory mapping.
+    # Only the GGUF needs to be mapped directly. Compress small speech assets.
     with zipfile.ZipFile(TMP / "base.apk", "a") as apk:
         entries = [(p, p.name) for p in sorted((TMP / "dex").glob("*.dex"))]
         entries += [(p, p.relative_to(TMP).as_posix()) for p in sorted((TMP / "lib").glob("*/*.so"))]
@@ -65,7 +65,8 @@ def assemble():
         for path, name in entries:
             info = zipfile.ZipInfo(name, (2000, 1, 1, 0, 0, 0))
             info.file_size = path.stat().st_size
-            info.compress_type = zipfile.ZIP_STORED
+            compress = (name.startswith(("assets/english/", "assets/asr/")) and info.file_size < 100_000_000)
+            info.compress_type = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
             info.external_attr = 0o100644 << 16
             with path.open("rb") as src, apk.open(info, "w") as dest:
                 shutil.copyfileobj(src, dest, 1024 * 1024)

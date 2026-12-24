@@ -20,7 +20,8 @@ AJ=${ANDROID_JAR:-$DEFAULT_JAR}
 KEYDIR=${HIBIKI_SIGNING_DIR:-$ROOT/../.hibiki-signing}
 KEY=$KEYDIR/release.p12
 PASS=$KEYDIR/pass.txt
-mkdir -p out
+OUTPUT=${HIBIKI_OUTPUT:-$ROOT/out}
+mkdir -p out "$OUTPUT"
 TMP=$(mktemp -d "${HIBIKI_BUILD_TMP:-$ROOT/out}/temp.XXXXXXXX")
 trap 'rm -rf -- "$TMP"' EXIT
 mkdir -p "$TMP"/{generated,classes,dex,jars}
@@ -69,5 +70,5 @@ echo '[5/5] Checking signatures, 16 KiB alignment and manifest'
 "$BT/apksigner" verify --verbose --print-certs "$TMP/Hibiki.apk"
 "$BT/zipalign" -c -P 16 32 "$TMP/Hibiki.apk"
 "$BT/aapt" dump badging "$TMP/Hibiki.apk" | grep -E '^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity):'
-mv -f -- "$TMP/Hibiki.apk" out/Hibiki.apk
-(cd out; sha256sum Hibiki.apk | tee Hibiki.apk.sha256)
+mv -f -- "$TMP/Hibiki.apk" "$OUTPUT/Hibiki.apk"
+(cd "$OUTPUT"; sha256sum Hibiki.apk | tee Hibiki.apk.sha256)

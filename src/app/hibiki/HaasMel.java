@@ -8,7 +8,7 @@ import java.util.Arrays;
 /** Haas-ja-v1.5 centered STFT and per-channel CMVN. Input is normalized, mono 16 kHz PCM. */
 final class HaasMel {
     static final int FFT=512, HOP=160, BINS=257, MELS=128, RATE=16000;
-    private final double[] cos=new double[FFT/2],sin=new double[FFT/2];
+    private final RealSpectrum fft=new RealSpectrum();
     private final float[] window, bank;
     private final int[] first=new int[MELS], last=new int[MELS];
 
@@ -21,9 +21,6 @@ final class HaasMel {
             while(b>a&&bank[m*BINS+b-1]==0)b--;
             first[m]=a;last[m]=b;
         }
-        for(int k=0;k<FFT/2;k++){
-            cos[k]=Math.cos(-2*Math.PI*k/FFT);sin[k]=Math.sin(-2*Math.PI*k/FFT);
-        }
     }
 
     private static float[] read(File f,int n)throws IOException{
@@ -31,24 +28,6 @@ final class HaasMel {
         float[] vals=new float[n];
         ByteBuffer.wrap(Files.readAllBytes(f.toPath())).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(vals);
         return vals;
-    }
-    private void spectrum(double[] r,double[] im,float[] power) {
-        for(int n=2;n<=FFT;n*=2){
-            int half=n>>1;
-            for(int off=0;off<FFT;off+=n){
-                for(int j=0;j<half;j++){
-                    int p=off+j,q=p+half,k=j*(FFT/n);
-                    double a=r[q]*cos[k]-im[q]*sin[k];
-                    double b=r[q]*sin[k]+im[q]*cos[k];
-                    r[q]=r[p]-a;r[p]+=a;
-                    im[q]=im[p]-b;im[p]+=b;
-                }
-            }
-        }
-        for(int k=0;k<BINS;k++){
-            float re=(float)r[k],ii=(float)im[k];
-            power[k]=re*re+ii*ii;
-        }
     }
     /** Flattened [128, frames], time is the contiguous dimension. */
     float[] features(float[] x,int from,int end)throws InterruptedException{
@@ -66,7 +45,7 @@ final class HaasMel {
                 float y=pos==from?x[pos]:x[pos]-.97f*x[pos-1];
                 re[Integer.reverse(j+56)>>>23]=y*window[j];
             }
-            spectrum(re,im,power);
+            fft.spectrum(re,im,power);
             for(int m=0;m<MELS;m++){
                 float sum=0;
                 for(int k=first[m];k<last[m];k++)sum+=bank[m*BINS+k]*power[k];
@@ -103,5 +82,35 @@ final class HaasMel {
             if(e<min){pos=i;min=e;}
         }
         return lo+pos*HOP+w/2;
+    }
+}
+
+/** Both offline recognizers use a 512-point FFT with bit-reversed input. */
+final class RealSpectrum {
+    private static final int FFT=512,BINS=257;
+    private final double[] cos=new double[FFT/2],sin=new double[FFT/2];
+    RealSpectrum(){
+        for(int k=0;k<FFT/2;k++){
+            cos[k]=Math.cos(-2*Math.PI*k/FFT);sin[k]=Math.sin(-2*Math.PI*k/FFT);
+        }
+    }
+
+    void spectrum(double[] r,double[] im,float[] power) {
+        for(int n=2;n<=FFT;n*=2){
+            int half=n>>1;
+            for(int off=0;off<FFT;off+=n){
+                for(int j=0;j<half;j++){
+                    int p=off+j,q=p+half,k=j*(FFT/n);
+                    double a=r[q]*cos[k]-im[q]*sin[k];
+                    double b=r[q]*sin[k]+im[q]*cos[k];
+                    r[q]=r[p]-a;r[p]+=a;
+                    im[q]=im[p]-b;im[p]+=b;
+                }
+            }
+        }
+        for(int k=0;k<BINS;k++){
+            float re=(float)r[k],ii=(float)im[k];
+            power[k]=re*re+ii*ii;
+        }
     }
 }

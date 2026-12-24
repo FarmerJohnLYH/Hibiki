@@ -18,7 +18,19 @@ public final class MainActivity extends Activity {
     Button primary,secondary,model;
     ProgressBar bar;
     int last=-1;
-    boolean started;
+    boolean started,english;
+    private static final String PREFS="audio",ENGLISH="english";
+    void chooseLanguage(){
+        if(busy()||Job.state==Job.READY)return;
+        new AlertDialog.Builder(this).setTitle("音轨语言")
+            .setSingleChoiceItems(new String[]{"日语","英语"},english?1:0,(dialog,which)->{
+                dialog.dismiss();
+                if(busy())return;
+                english=which==1;
+                getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(ENGLISH,english).apply();
+                last=-1; refresh();
+            }).setNegativeButton("取消",null).show();
+    }
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     LinearLayout panel;
     <T extends View> T add(T v,int top,int height){
@@ -59,8 +71,11 @@ public final class MainActivity extends Activity {
         panel.setPadding(dp(32),dp(36),dp(32),dp(56));outer.addView(panel,new LinearLayout.LayoutParams(-1,-2));
         ImageView logo=add(new ImageView(this),0,72);
         logo.setImageResource(R.drawable.mark);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        title=label(28,INK,20);title.setTypeface(Typeface.DEFAULT_BOLD);
+        english=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(ENGLISH,false);
+        title=label(26,INK,20);title.setTypeface(Typeface.DEFAULT_BOLD);
         description=label(16,MUTED,10);description.setMaxLines(3);description.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        description.setMinHeight(dp(48));
+        description.setOnClickListener(v->chooseLanguage());
         bar=add(new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal),20,12);bar.setMax(100);
         primary=button(true);secondary=button(false);hint=label(14,MUTED,13);
         Models.clean(this);
@@ -101,7 +116,7 @@ public final class MainActivity extends Activity {
             .setPositiveButton("导入 GGUF",(d,w)->pick(MODEL)).setNegativeButton("取消",null);
         if(active)dialog.setNeutralButton("恢复内置",(d,w)->{
             if(busy())return;
-            new AlertDialog.Builder(this).setMessage("移除映译里的模型副本？下载的原文件会保留。")
+            new AlertDialog.Builder(this).setMessage("移除应用内的模型副本？下载的原文件会保留。")
                 .setNegativeButton("取消",null).setPositiveButton("恢复内置",(a,b)->{
                     if(!busy()){if(!Models.reset(this))say("暂时无法移除模型。");last=-1;refresh();}
                 }).show();
@@ -113,7 +128,7 @@ public final class MainActivity extends Activity {
         if(busy())return;
         Job.reset();Job.cancelled=false;Job.file=u;Job.msg="准备音轨";Job.state=Job.RUN;
         try{
-            if(startForegroundService(new Intent(this,Job.class).setData(u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))==null)
+            if(startForegroundService(new Intent(this,Job.class).putExtra(Job.ENGLISH,english).setData(u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))==null)
                 throw new IllegalStateException();
         }catch(Exception e){Job.msg="请回到应用内重新选择视频。";Job.state=Job.ERROR;}
         refresh();
@@ -143,7 +158,7 @@ public final class MainActivity extends Activity {
         if(result!=RESULT_OK||data==null||busy())return;
         Uri u=data.getData();
         if(!valid(u)){say("请选择本地文件或文件夹。");return;}
-        if(kind==MODEL){Models.start(this,u);last=-1;refresh();return;}
+        if(kind==MODEL){Models.start(this,u,english);last=-1;refresh();return;}
         if(kind==OPEN){begin(u);return;}
         if((kind!=TREE&&kind!=SAVE)||Job.body.isEmpty()){say("字幕已过期，请重新选择视频。");return;}
         Context app=getApplicationContext();int previous=Job.state;
@@ -173,7 +188,7 @@ public final class MainActivity extends Activity {
         Thread importing=Models.worker;
         if(importing!=null){
             last=-1;model.setVisibility(View.GONE);secondary.setVisibility(View.GONE);
-            title.setText("导入翻译模型");description.setText(Models.status);
+            description.setClickable(false);description.setContentDescription(null);title.setText("导入翻译模型");description.setText(Models.status);
             primary.setText("取消");primary.setVisibility(View.VISIBLE);primary.setEnabled(!importing.isInterrupted());
             bar.setVisibility(View.VISIBLE);bar.setIndeterminate(true);hint.setVisibility(View.VISIBLE);
             hint.setText(importing.isInterrupted()?"正在取消":"验证完成前，原模型仍然可用。");
@@ -186,7 +201,7 @@ public final class MainActivity extends Activity {
             last=s;
             model.setVisibility(running||ready||writing?View.GONE:View.VISIBLE);
             model.setText("翻译模型  ·  "+(Models.active(this)?(Models.label==null?"已导入":Models.label):"内置"));
-            title.setText(running?"生成字幕中":ready?"字幕已生成":saved?"字幕已保存":writing?"正在保存":s==Job.ERROR?"未生成字幕":"映译");
+            title.setText(running?"生成字幕中":ready?"字幕已生成":saved?"字幕已保存":writing?"正在保存":s==Job.ERROR?"未生成字幕":getString(R.string.app_name));
             bar.setVisibility(running?View.VISIBLE:View.GONE);
             primary.setVisibility(writing?View.GONE:View.VISIBLE);
             secondary.setVisibility(ready||saved?View.VISIBLE:View.GONE);
@@ -195,9 +210,14 @@ public final class MainActivity extends Activity {
             primary.setEnabled(true);
         }
         String name=Job.name;
-        String text=(s==Job.IDLE)?"日语音轨  →  中文字幕":s==Job.ERROR?Job.msg:name;
+        boolean selectable=s==Job.IDLE||s==Job.ERROR||saved;
+        description.setClickable(selectable);
+        description.setTextColor(selectable?GREEN:MUTED);
+        String language=english?"英语":"日语";
+        String text=selectable?language+"音轨 ▾   →   中文字幕":name;
+        description.setContentDescription(selectable?"切换音轨语言，当前"+language:null);
         if(!TextUtils.equals(description.getText(),text))description.setText(text);
-        String info=s==Job.IDLE?"全程离线  ·  生成同名 SRT 文件":s==Job.ERROR?"":Job.msg;
+        String info=s==Job.IDLE?"全程离线  ·  生成同名 SRT 文件":s==Job.ERROR?Job.msg:saved?name+" · "+Job.msg:Job.msg;
         if(running){
             int p=Job.progress;
             bar.setIndeterminate(p<0);

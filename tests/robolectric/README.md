@@ -1,4 +1,4 @@
-# 映译 Android 界面与字幕保存测试
+# 离线视频字幕 Android 界面与字幕保存测试
 
 使用 Linux x86_64、JDK 21、Android SDK 35、Build Tools 35.0.0、Python 3、curl 与 unzip。在本目录执行以下命令。首次获取测试依赖约 670 MB，校验值见 dependencies.lock。运行测试时无需联网。
 
@@ -9,7 +9,7 @@ python3 fetch.py
 bash run.sh
 ```
 
-默认运行 70 项测试。包括 API 26 和 35 各 7 项模型导入、替换与故障处理测试。SDK 26、35 分别覆盖启动、状态切换与选择器意图、分享与忙碌拦截、同目录、草稿生命周期、异常草稿、文件名与同名保护、写入失败、写入成功。SDK 26、35 各执行 5 项服务回归，覆盖无参数启动、前台服务权限不足、文件权限不足、重复启动与取消、视频无音轨，另在 SDK 35 测试系统超时。测试调用实际 Job 代码，用 Robolectric 模拟系统通知、权限及媒体提取器，检查任务退出、工作线程清理、唤醒锁释放。SDK 35 另有一项使用 Native Graphics 渲染主界面，截图位于 tmp/Hibiki-api35.png。Robolectric 的内容提供器和输出流均由测试模拟。
+默认运行 72 项测试，包括两项语言切换、配置恢复和任务传递测试。包括 API 26 和 35 各 7 项模型导入、替换与故障处理测试。SDK 26、35 分别覆盖启动、状态切换与选择器意图、分享与忙碌拦截、同目录、草稿生命周期、异常草稿、文件名与同名保护、写入失败、写入成功。SDK 26、35 各执行 5 项服务回归，覆盖无参数启动、前台服务权限不足、文件权限不足、重复启动与取消、视频无音轨，另在 SDK 35 测试系统超时。测试调用实际 Job 代码，用 Robolectric 模拟系统通知、权限及媒体提取器，检查任务退出、工作线程清理、唤醒锁释放。SDK 35 另有一项使用 Native Graphics 渲染主界面，截图位于 tmp/Hibiki-api35.png。Robolectric 的内容提供器和输出流均由测试模拟。
 
 ## 可选的宿主机模型联调
 
@@ -28,7 +28,7 @@ bash run.sh app.hibiki.PipelineUiTest
 
 ## 服务实际执行识别和翻译
 
-在上一节配置好 MT_NATIVE、ORT_JAR、HIBIKI_PCM 后执行。输入限定为 16 秒以内的单声道日语浮点 PCM。HIBIKI_APK 应与当前源码及模型版本对应。Asr 通过 HaasFiles 从安装包取出识别模型并检查完整性。翻译模型由应用的 FilesIO.translator() 直接从 APK 映射。
+在上一节配置好 MT_NATIVE、ORT_JAR、HIBIKI_PCM 后执行。输入限定为 16 秒以内的 16 kHz 单声道浮点 PCM，默认日语。HIBIKI_APK 应与当前源码及模型版本对应。Asr 通过 HaasFiles 从安装包取出识别模型并检查完整性。翻译模型由应用的 FilesIO.translator() 直接从 APK 映射。
 
 ```bash
 export HIBIKI_APK="$HIBIKI_ROOT/out/Hibiki.apk"
@@ -55,7 +55,11 @@ bash run.sh app.hibiki.AacFallbackTest
 SDK 26 和 35 各 4 项。测试文件内嵌 FFmpeg 生成的 16 kHz 单声道 AAC-LC 扫频信号。MediaExtractor 模拟器去除 ADTS 头后提供 16 个真实编码帧及 csd-0。模拟的系统解码器在处理完 0、5、8、14 帧时分别触发 IllegalStateException。每组都对比有独立标识的系统前缀与 JAAD 完整解码结果对应位置的后缀，确认总长度为 16,384 样点，没有重放或丢样。覆盖已提交 4,096 样点、另有 1,024 样点留在缓冲区的情况。此校验不能判断设备 AAC 解码与 JAAD 在交接处的音色差异。
 
 
-Robolectric 的 FileMap.getDataPtr 在打开资源时会为整个 GGUF 分配 Java 字节数组。宿主测试设置 3300 MiB 堆，首次用 1100 MiB 测试时在该处失败。实际 JNI 使用 mmap，宿主机堆设置不能外推到手机。
+Robolectric 的 FileMap.getDataPtr 在打开资源时会为整个 GGUF 分配 Java 字节数组。脚本默认分配最多 3300 MiB Java 堆，首次用 1100 MiB 测试时在该处失败。1.1.0 的日语联调在受限的共享 Linux 主机上用下列参数控制峰值。实际 JNI 使用 mmap，宿主机堆设置不能外推到手机。
+
+```bash
+export _JAVA_OPTIONS="-Xmx2250m -XX:+UseG1GC -XX:G1PeriodicGCInterval=1400 -XX:MaxHeapFreeRatio=15 -XX:MinHeapFreeRatio=5"
+```
 
 
 ## 自带模型的额外联调
@@ -67,4 +71,4 @@ export HIBIKI_EXTERNAL=/absolute/path/to/qwen2.5-0.5b-instruct-q4_k_m.gguf
 bash run.sh app.hibiki.ExternalSessionTest
 ```
 
-可用 ORT_JAR 来自 Maven Central 的 com.microsoft.onnxruntime:onnxruntime:1.22.0，SHA-256 为 41bb3b51b6a2e489cd39f538d5a1c74e4333845ab1ccad63e752b6f19ebeee45。API 26 服务联调额外注入损坏模型，检查整段切回内置翻译。新识别器直接输出标点。设置 HIBIKI_TEST_TMP 可指定已创建且有足够临时空间的目录。
+可用 ORT_JAR 来自 Maven Central 的 com.microsoft.onnxruntime:onnxruntime:1.22.0，SHA-256 为 41bb3b51b6a2e489cd39f538d5a1c74e4333845ab1ccad63e752b6f19ebeee45。英语服务测试另需设置 HIBIKI_LANGUAGE=en，并将 HIBIKI_PCM 指向英语基准的 C02 录音，断言包含与清洁家具有关的译文。日语测试设置 HIBIKI_LANGUAGE=ja。API 26 服务联调额外注入损坏模型，检查整段切回内置翻译。日语识别器直接输出标点，英语使用分句规则补标点。设置 HIBIKI_TEST_TMP 可指定已创建且有足够临时空间的目录。

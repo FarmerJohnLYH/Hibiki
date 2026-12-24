@@ -19,6 +19,8 @@ public final class Job extends Service {
     private static volatile Mt activeMt;
     private static final int NOTICE=101;
     private static final String CHANNEL="subtitles";
+    static final String ENGLISH="app.hibiki.EXTRA_ENGLISH";
+    private boolean english;
     private long lastNotify;
     private volatile boolean timedOut;
     private PowerManager.WakeLock lock;
@@ -37,7 +39,7 @@ public final class Job extends Service {
     private Notification notice(String label){
         Intent view=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.notify)
-            .setContentTitle("映译").setContentText(label).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentTitle(getString(R.string.app_name)).setContentText(label).setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(this,0,view,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
             .setProgress(100,Math.max(0,progress),progress<0).build();
     }
@@ -53,6 +55,7 @@ public final class Job extends Service {
             else startForeground(NOTICE,n);
             lock=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Hibiki:Process");
             lock.acquire(6*3600000L);
+            english=i.getBooleanExtra(ENGLISH,false);
             final Uri u=i.getData();
             worker=new Thread(()->runJob(u),"subtitle-worker");
             worker.start();
@@ -86,6 +89,8 @@ public final class Job extends Service {
         final ArrayList<Cue> all=new ArrayList<>();
         class Chunks implements AudioDecoder.Sink {
                 Asr asr;
+                EnglishAsr en;
+                final String language=english?"英语":"日语";
                 final float[] buf=new float[120*16000];
                 int used;long total;
                 public void write(float[] data,int n)throws Exception{
@@ -107,23 +112,26 @@ public final class Job extends Service {
                 }
                 void process(int n)throws Exception{
                     if(n<=0)return;
-                    if(asr==null){
-                        report("正在准备离线日语模型",0);
-                        asr=new Asr(Job.this);
+                    if(asr==null&&en==null){
+                        report("正在准备离线"+language+"模型",0);
+                        if(english)en=new EnglishAsr(HaasFiles.english(Job.this));
+                        else asr=new Asr(Job.this);
                     }
-                    report("识别日语  ·  "+clock(total/16)+(duration>0?" / "+clock(duration):""),duration>0?(int)Math.min(54,55*(total/16)/duration):-1);
-                    all.addAll(asr.recognize(Arrays.copyOf(buf,n),total/16));
+                    report("识别"+language+"  ·  "+clock(total/16)+(duration>0?" / "+clock(duration):""),duration>0?(int)Math.min(54,55*(total/16)/duration):-1);
+                    float[] input=Arrays.copyOf(buf,n);
+                    all.addAll(english?en.recognize(input,total/16):asr.recognize(input,total/16));
                     total+=n;used-=n;System.arraycopy(buf,n,buf,0,used);
                 }
             }
         Chunks stream=new Chunks();
         try{
-            AudioDecoder.decode(this,u,stream);
+            AudioDecoder.decode(this,u,stream,english);
             stream.process(stream.used);
         }finally{
             if(stream.asr!=null)stream.asr.close();
+            if(stream.en!=null)stream.en.close();
         }
-        return Phrases.join(all);
+        return english?all:Phrases.join(all);
     }
     private List<Cue> translate(List<Cue> jp,boolean external)throws Exception{
             File weights=Models.current(this);
@@ -139,11 +147,11 @@ public final class Job extends Service {
                 for(Cue a:jp){
                     report("翻译成中文  ·  "+(done+1)+" / "+jp.size(),55+43*done/jp.size());
                     check();
-                    String source=Phrases.forTranslation(a.text);
+                    String source=english?a.text:Phrases.forTranslation(a.text);
                     String s=cache.get(source);
-                    if(s==null){s=t.translate(source);cache.put(source,s);}
+                    if(s==null){s=english?t.translateEnglish(source):t.translate(source);cache.put(source,s);}
                     check();
-                    if(s==null || s.trim().isEmpty() || (external && s.contains("[日] ")))throw new IOException("有对白未能翻译，请重新生成。");
+                    if(s==null || s.trim().isEmpty() || (external && (s.contains("[日] ")||s.contains("[英] "))))throw new IOException("有对白未能翻译，请重新生成。");
                     zh.add(new Cue(a.startMs,a.endMs,s));done++;
                 }
             }finally{activeMt=null;}
@@ -160,8 +168,7 @@ public final class Job extends Service {
             report("正在读取音轨",-1);
             List<Cue> jp=recognize(u,duration);
             check();
-            if(jp.isEmpty())throw new IOException("没有识别到日语对白，请检查音轨或换一个视频。");
-            // Haas emits Japanese punctuation in the same pass as speech.
+            if(jp.isEmpty())throw new IOException("没有识别到对白，请检查所选语言和音轨。");
             List<Cue> zh;
             boolean fallback=false;
             if(Models.active(this)){
@@ -189,8 +196,9 @@ public final class Job extends Service {
             }catch(FilesIO.Exists e){finalMsg="已有同名字幕，请另存一份。";}
             catch(Exception e){finalMsg="请重新选择可写的保存位置。";}
             int unresolved=0;
-            for(Cue c:zh)if(c.text.contains("[日] "))unresolved++;
-            if(unresolved!=0)finalMsg=unresolved+" 条字幕含未译日文，已标记 [日]。"+finalMsg;
+            String marker=english?"[英]":"[日]";
+            for(Cue c:zh)if(c.text.contains(marker+" "))unresolved++;
+            if(unresolved!=0)finalMsg=unresolved+" 条字幕含未译原文，已标记 "+marker+"。"+finalMsg;
             if(fallback)finalMsg="本次已改用内置模型。"+finalMsg;
         }catch(Throwable e){
             if(timedOut){finish=ERROR;finalMsg="系统已限制后台处理时间，请稍后重试。";}

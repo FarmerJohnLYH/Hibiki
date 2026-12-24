@@ -1,0 +1,5 @@
+f7aef081aee1907e5d30082dbe0bd677678fe61abd95558ab34f0097674bd31b  src/app/hibiki/EnglishAsr.java
+147a1da57e0aeef3f1bf7746479b8b81ab935d8ddeb8a2937a93ba850f876fd7  src/app/hibiki/EnglishFbank.java
+165a3d03eee685b8bd56cea45de071377640c201d52922756a069828d41e08bd  src/app/hibiki/HaasMel.java
+ab9878a08040ac831797f49164f18a68ec8853216d40f311bbc718a402cafdda  src/app/hibiki/NativeMt.java
+f97adaf49dfb7430e9e8c6e450ff1dababa32dc436148745cc40910642eacb65  src/app/hibiki/Subtitles.java
