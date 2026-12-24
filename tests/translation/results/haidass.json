@@ -1,0 +1,412 @@
+{
+ "code": "haidass",
+ "mode": "external",
+ "revision": "0763c602a8099460a5fc767ee095abbe13f87332",
+ "sha256": "37b8c73c9323fb17687ba286968e92f88387e659f5162526b03bf34b5f3fe990",
+ "bytes": 188214496,
+ "load": 0.1574,
+ "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+ "inputs": "2e8482b4dedde43607dea3066c94951bfa721a8a50991738f548f6020d2ba342",
+ "metrics": {
+  "ja": {
+   "chrf": 0.0,
+   "mean": 0.7126,
+   "total": 22.8026,
+   "p95": 2.737598,
+   "fallback": 6
+  },
+  "en": {
+   "chrf": 0.284,
+   "mean": 2.4422,
+   "total": 78.1511,
+   "p95": 3.953718,
+   "fallback": 1
+  }
+ },
+ "rows": [
+  [
+   "01",
+   "ja",
+   "1.566244",
+   "[日] ちょっと待って、 Its not a good idea."
+  ],
+  [
+   "01",
+   "en",
+   "1.338930",
+   "Hold on, I haven't Put my shoes On yet."
+  ],
+  [
+   "02",
+   "en",
+   "1.131803",
+   "I never said I It wasn't coming."
+  ],
+  [
+   "02",
+   "ja",
+   "2.737598",
+   "[日] 来ないなんて、 I'm not here."
+  ],
+  [
+   "03",
+   "ja",
+   "0.260901",
+   "Tomorrow, seven o'clock, I will go to the road."
+  ],
+  [
+   "03",
+   "en",
+   "3.550745",
+   "Let's meet At the East Exit of the Station at Seven thirty Tomorrow morning."
+  ],
+  [
+   "04",
+   "en",
+   "1.713386",
+   "Don't tell My older Sister about This is yet."
+  ],
+  [
+   "04",
+   "ja",
+   "0.219560",
+   "\"Oh, my God, I'm sorry."
+  ],
+  [
+   "05",
+   "ja",
+   "0.195695",
+   "A man, who saw the horror of death."
+  ],
+  [
+   "05",
+   "en",
+   "1.296668",
+   "He's not As scary As he looks."
+  ],
+  [
+   "06",
+   "en",
+   "3.953718",
+   "If you're Hungry, There's Some curry Left over from Yesterday in The fridge."
+  ],
+  [
+   "06",
+   "ja",
+   "0.419369",
+   "Oi-san, kimono-kimono, kimono-kimono, kimono-kimono."
+  ],
+  [
+   "07",
+   "ja",
+   "1.749548",
+   "[日] わざわざ迎えに -"
+  ],
+  [
+   "07",
+   "en",
+   "1.755618",
+   "Did you come? All this Just to pick me up?"
+  ],
+  [
+   "08",
+   "en",
+   "2.231823",
+   "The keys? I gave to Dad a little while ago."
+  ],
+  [
+   "08",
+   "ja",
+   "1.200954",
+   "Kaikan, kaikan, kaikan."
+  ],
+  [
+   "09",
+   "ja",
+   "0.296793",
+   "The most recent car was the most expensive."
+  ],
+  [
+   "09",
+   "en",
+   "0.637934",
+   "I almost missed The last train."
+  ],
+  [
+   "10",
+   "en",
+   "1.776052",
+   "Apologizing Now won't Fix the Broken clock."
+  ],
+  [
+   "10",
+   "ja",
+   "0.231699",
+   "\"Take care, I'm sorry."
+  ],
+  [
+   "11",
+   "ja",
+   "0.212872",
+   "Today's night, who's talking?"
+  ],
+  [
+   "11",
+   "en",
+   "1.708263",
+   "Who were you talking to On the phone Last night?"
+  ],
+  [
+   "12",
+   "en",
+   "0.147184",
+   "I ordered coffee, not black tea."
+  ],
+  [
+   "12",
+   "ja",
+   "0.281585",
+   "They are not going to be able to get the red tea."
+  ],
+  [
+   "13",
+   "ja",
+   "0.265959",
+   "Water is pouring in, and I am waiting for it."
+  ],
+  [
+   "13",
+   "en",
+   "1.862734",
+   "Would you mind If I waited here until the Rain stops?"
+  ],
+  [
+   "14",
+   "en",
+   "2.493777",
+   "My younger brother has been living On his own in Osaka since last year."
+  ],
+  [
+   "14",
+   "ja",
+   "0.156845",
+   "I was in Tokyo last year."
+  ],
+  [
+   "15",
+   "ja",
+   "2.612559",
+   "[日] そんなに急がなくても、 Kaizumi: 2000."
+  ],
+  [
+   "15",
+   "en",
+   "3.843647",
+   "There's no I need to rush. We've Still got Twenty minutes Before Movie starts."
+  ],
+  [
+   "16",
+   "en",
+   "2.462060",
+   "If you're Nervous About going alone, I'll go With you."
+  ],
+  [
+   "16",
+   "ja",
+   "0.172471",
+   "I am disturbed by the situation."
+  ],
+  [
+   "17",
+   "ja",
+   "2.032413",
+   "[日] あの店、 Monday is a day of rest?"
+  ],
+  [
+   "17",
+   "en",
+   "1.246453",
+   "Isn't that Place closed on Mondays?"
+  ],
+  [
+   "18",
+   "en",
+   "1.737464",
+   "You Can't go beyond this point without permission."
+  ],
+  [
+   "18",
+   "ja",
+   "1.904349",
+   "Before, No person shall be admitted to the premises."
+  ],
+  [
+   "19",
+   "ja",
+   "0.202254",
+   "They are not in the way."
+  ],
+  [
+   "19",
+   "en",
+   "3.107355",
+   "I'm the One who broke the promise. You Don't owe Me an apology."
+  ],
+  [
+   "20",
+   "en",
+   "3.071193",
+   "I've told You before, Whatever you do, Don't Press that Red button."
+  ],
+  [
+   "20",
+   "ja",
+   "0.315995",
+   "I'm sorry, I'm sorry. I'm sorry."
+  ],
+  [
+   "21",
+   "ja",
+   "0.253666",
+   "The road is very well, and the bus is very well."
+  ],
+  [
+   "21",
+   "en",
+   "3.025247",
+   "It's a Ten-minute - 走到车站， about forty By train."
+  ],
+  [
+   "22",
+   "en",
+   "1.388937",
+   "I didn't I know she'd Moved until yesterday."
+  ],
+  [
+   "22",
+   "ja",
+   "0.201889",
+   "The girl who came to the house was a fool."
+  ],
+  [
+   "23",
+   "ja",
+   "0.259107",
+   "Ah, the son, the tears, and the last laugh."
+  ],
+  [
+   "23",
+   "en",
+   "2.980946",
+   "That kid looked Ready to Cry but Keeping smiling Right to The end."
+  ],
+  [
+   "24",
+   "en",
+   "2.934878",
+   "I appreciate Your help, But please Go home and Get some rest for today."
+  ],
+  [
+   "24",
+   "ja",
+   "0.376986",
+   "Today, I am happy to say that I have been able to make a contribution to the work of the Committee."
+  ],
+  [
+   "25",
+   "ja",
+   "0.182578",
+   "Takatsuki, I am."
+  ],
+  [
+   "25",
+   "en",
+   "1.291356",
+   "You didn't actually believe That story, did you?"
+  ],
+  [
+   "26",
+   "en",
+   "3.756360",
+   "You said You'd Call me back, But I Haven't heard From you in Three days."
+  ],
+  [
+   "26",
+   "ja",
+   "0.189717",
+   "When you speak, you speak."
+  ],
+  [
+   "27",
+   "ja",
+   "0.209966",
+   "\"Take a break."
+  ],
+  [
+   "27",
+   "en",
+   "3.790206",
+   "Could you close? The window? It's so Noisy outside I can't Heard The TV."
+  ],
+  [
+   "28",
+   "en",
+   "2.405954",
+   "I'm not Angry. I just need a little time alone."
+  ],
+  [
+   "28",
+   "ja",
+   "0.321111",
+   "I'm sorry. I'm sorry. I'm sorry."
+  ],
+  [
+   "29",
+   "ja",
+   "0.262208",
+   "The mother was admitted to hospital on a day of her absence."
+  ],
+  [
+   "29",
+   "en",
+   "3.147821",
+   "While Mom was in The hospital, Grandma made dinner. for us Every day."
+  ],
+  [
+   "30",
+   "en",
+   "2.758285",
+   "Please hand these Translation In at the Front desk by five On Friday afternoon."
+  ],
+  [
+   "30",
+   "ja",
+   "0.232132",
+   "The book is available in English, Japanese, and Chinese."
+  ],
+  [
+   "31",
+   "ja",
+   "2.879035",
+   "Konen-chan [日] で来たんだから、 I see no reason why it is not."
+  ],
+  [
+   "31",
+   "en",
+   "3.073120",
+   "We've come All this way. [英] It'd be a Shame to leave without seeing anything."
+  ],
+  [
+   "32",
+   "en",
+   "6.531178",
+   "If you hadn't come after Me all The way to the The station that day, I don't Think I'd Still be in This town."
+  ],
+  [
+   "32",
+   "ja",
+   "0.398516",
+   "Ah, the day, I came to the road, and I came to the town of the day."
+  ]
+ ]
+}

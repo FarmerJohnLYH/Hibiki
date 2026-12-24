@@ -1,18 +1,18 @@
 name: Subtitle translation benchmark
 on:
   workflow_dispatch:
-  push:
-    branches: ['bench/translation-1.1.1']
-    paths:
-      - '.github/workflows/translation-bench.yml'
-      - 'tests/translation/**'
+    inputs:
+      model:
+        description: Enter a model code from tests/translation/models.txt or "comparison" to test the released APK
+        required: true
+        default: comparison
+        type: string
 permissions:
   contents: read
-  actions: read
 jobs:
-  comparison:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,30 +21,24 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: actions/download-artifact@v4
-        with:
-          name: linux-jni
-          path: native/out/linux
-          github-token: ${{ github.token }}
-          run-id: 51543637222
       - run: |
-          python3 -m pip install -q sacrebleu==2.5.1
-          python3 -u tests/translation/compare_apk.py
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs out/translation/comparison/Hibiki-1.1.0.apk | grep '4a289d0cfde777238ed0e7840272bb050ff4c1b7b9b854274f69aed10e5c4ee9'
+          sudo apt-get -qq update && sudo apt-get -qq install -y ninja-build
+          mkdir -p "$RUNNER_TEMP/llama"
+          export LLAMA_SRC="$RUNNER_TEMP/llama"
+          curl -fLsS --retry 3 https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/v1.2.0 -o "$RUNNER_TEMP/src.tgz"
+          echo "37b7738ab4410424bc0534720c39b9cfd0157f2ee99f971b2428f512c386f895  $RUNNER_TEMP/src.tgz" | sha256sum -c -
+          tar xf "$RUNNER_TEMP/src.tgz" -C "$LLAMA_SRC" --strip-components=1
+          HIBIKI_PORTABLE_CPU=1 JOBS=4 bash native/linux.sh
+          test -s native/out/linux/libhibikimt.so
       - uses: actions/upload-artifact@v4
         with:
-          name: apk-comparison
-          path: out/translation/comparison/comparison.json
-          retention-days: 10
+          name: linux-jni
+          path: native/out/linux/libhibikimt.so
+          retention-days: 3
   benchmark:
-    name: MT ${{ matrix.model }}
+    needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      max-parallel: 15
-      matrix:
-        model: [llama-1, llama-3, llama-8, q3-8, q25-3]
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,19 +51,18 @@ jobs:
         with:
           name: linux-jni
           path: native/out/linux
-          github-token: ${{ github.token }}
-          run-id: 51543637222
       - name: Translate and score
+        env:
+          MODEL: ${{ inputs.model }}
         run: |
           python3 -m pip install -q sacrebleu==2.5.1
-          lscpu | grep -i 'Model name'
-          python3 -u tests/translation/run.py "${{ matrix.model }}"
-      - name: Show JVM failure category
-        if: failure()
-        run: |
-          grep -hE '^# ( SIG|Problematic frame|C  )' hs_err_pid*.log 2>/dev/null | head -n 5 || true
+          if [[ "$MODEL" == comparison ]]; then
+            python3 tests/translation/compare_apk.py
+          else
+            python3 tests/translation/run.py "$MODEL"
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: results-${{ matrix.model }}
-          path: out/translation/${{ matrix.model }}/result.json
+          name: translation-measurements
+          path: out/translation/*/*.json
           retention-days: 10
