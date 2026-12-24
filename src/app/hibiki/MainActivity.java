@@ -130,17 +130,19 @@ public final class MainActivity extends Activity {
     void options(){
         if(busy()||Job.state==Job.READY)return;
         boolean active=Models.active(this);
-        String selected=active?"已导入  ·  "+(Models.current(this).length()>>20)+" MiB":"内置 Hy-MT3 1.8B";
-        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("翻译模型")
-            .setMessage("当前使用"+selected+"。\n\n选择可信来源的单文件 GGUF 指令模型，支持尝试 Qwen 2 / 2.5 / 3、Llama 3、Gemma 和 Hy-MT。\n\n文件会复制到本机。试译成功才切换，并替换上次导入的副本。")
-            .setPositiveButton("导入 GGUF",(d,w)->pick(MODEL)).setNegativeButton("取消",null);
-        if(active)dialog.setNeutralButton("恢复内置",(d,w)->{
-            if(busy())return;
-            new AlertDialog.Builder(this).setMessage("移除应用内的模型副本？下载的原文件会保留。")
-                .setNegativeButton("取消",null).setPositiveButton("恢复内置",(a,b)->{
-                    if(!busy()){if(!Models.reset(this))say("暂时无法移除模型。");last=-1;refresh();}
-                }).show();
-        });
+        String[] items={"日语识别 · ASR-ja.zip","英语识别 · ASR-en.zip","翻译 · Hy-MT3.gguf","自带翻译模型 · GGUF"};
+        for(int i=0;i<3;i++)items[i]+=HaasFiles.pack(i).ready(this)?"  ✓":"";
+        if(active)items[3]+="  ✓";
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("离线模型")
+            .setItems(items,(d,i)->pick(i==3?MODEL:5+i))
+            .setNegativeButton("关闭",null)
+            .setPositiveButton("下载模型",(d,w)->{
+                try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2")));}
+                catch(Exception e){say("请在浏览器打开 GitHub 发布页。");}
+            });
+        if(active)dialog.setNeutralButton("移除自带模型",(d,w)->new AlertDialog.Builder(this)
+            .setMessage("移除导入的 GGUF 副本？原文件会保留。").setNegativeButton("取消",null)
+            .setPositiveButton("移除",(x,y)->{if(!busy()){Models.reset(this);last=-1;refresh();}}).show());
         dialog.show();
     }
     boolean busy(){return Models.worker!=null||Job.worker!=null||Job.state==Job.RUN||Job.state==Job.WRITING;}
@@ -207,6 +209,9 @@ public final class MainActivity extends Activity {
     }
     void confirm(){
         if(!started||selected==null||display==null||busy()||Job.state==Job.READY)return;
+        if(!HaasFiles.pack(english?1:0).ready(this)||(!Models.active(this)&&!HaasFiles.pack(2).ready(this))){
+            say("请先导入所选语言的识别包和一个翻译模型。");options();return;
+        }
         Uri u=selected;
         String source=display;
         long length=duration;
@@ -220,9 +225,9 @@ public final class MainActivity extends Activity {
         refresh();
     }
     void pick(int kind){
-        if(busy()||((kind==OPEN||kind==MODEL)&&Job.state==Job.READY))return;
+        if(busy()||((kind==OPEN||kind>=MODEL)&&Job.state==Job.READY))return;
         Intent i;
-        if(kind==MODEL)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        if(kind>=MODEL)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         else if(kind==OPEN)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"video/*","audio/*","application/ogg","application/x-matroska"});
@@ -244,8 +249,8 @@ public final class MainActivity extends Activity {
         if(result!=RESULT_OK||data==null||busy())return;
         Uri u=data.getData();
         if(!valid(u)){say("请选择本地文件或文件夹。");return;}
-        if((kind==OPEN||kind==MODEL)&&Job.state==Job.READY)return;
-        if(kind==MODEL){Models.start(this,u,english);last=-1;refresh();return;}
+        if((kind==OPEN||kind>=MODEL)&&Job.state==Job.READY)return;
+        if(kind>=MODEL){Models.start(this,u,english,kind-5);last=-1;refresh();return;}
         if(kind==OPEN){select(u,null,0);return;}
         if(selected!=null)return;
         if((kind!=TREE&&kind!=SAVE)||Job.body.isEmpty()){say("字幕已过期，请重新选择视频。");return;}
@@ -280,7 +285,7 @@ public final class MainActivity extends Activity {
         if(review!=null)review.setVisibility(checking?View.VISIBLE:View.GONE);
         if(importing!=null){
             last=-1;model.setVisibility(View.GONE);secondary.setVisibility(View.GONE);
-            description.setClickable(false);description.setContentDescription(null);title.setText("导入翻译模型");description.setText(Models.status);
+            description.setClickable(false);description.setContentDescription(null);title.setText("导入离线模型");description.setText(Models.status);
             primary.setText("取消");primary.setVisibility(View.VISIBLE);primary.setEnabled(!importing.isInterrupted());
             bar.setVisibility(View.VISIBLE);bar.setIndeterminate(true);hint.setVisibility(View.VISIBLE);
             hint.setText(importing.isInterrupted()?"正在取消":"验证完成前，原模型仍然可用。");
@@ -297,7 +302,7 @@ public final class MainActivity extends Activity {
         if(s!=last){
             last=s;
             model.setVisibility(running||ready||writing?View.GONE:View.VISIBLE);
-            model.setText("翻译模型  ·  "+(Models.active(this)?(Models.label==null?"已导入":Models.label):"内置"));
+            model.setText("离线模型  ·  "+(HaasFiles.pack(english?1:0).ready(this)&&(Models.active(this)||HaasFiles.pack(2).ready(this))?"已就绪":"导入模型"));
             title.setText(running?"生成字幕中":ready?"字幕已生成":saved?"字幕已保存":writing?"正在保存":s==Job.ERROR?"未生成字幕":getString(R.string.app_name));
             bar.setVisibility(running?View.VISIBLE:View.GONE);
             primary.setVisibility(writing?View.GONE:View.VISIBLE);

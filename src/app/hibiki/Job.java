@@ -175,8 +175,9 @@ public final class Job extends Service {
                 try{zh=translate(jp,true);}
                 catch(Exception|LinkageError e){
                     check();
+                    if(!HaasFiles.pack(2).ready(this))throw new IOException("自带模型不可用，请导入 Hy-MT3 后重试。");
                     fallback=true;
-                    report("导入的模型不可用，正在用内置模型重译",55);
+                    report("导入的模型不可用，正在用Hy-MT3重译",55);
                     zh=translate(jp,false);
                 }
             }else zh=translate(jp,false);

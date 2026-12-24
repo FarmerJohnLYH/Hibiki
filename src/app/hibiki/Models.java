@@ -91,6 +91,9 @@ final class Models {
     }
     static void start(Context source,Uri uri){start(source,uri,false);}
     static void start(Context source,Uri uri,boolean english){
+        start(source,uri,english,-1);
+    }
+    static void start(Context source,Uri uri,boolean english,int pack){
         if(worker!=null)return;
         Context app=source.getApplicationContext();
         status="正在复制模型";notice="";
@@ -104,6 +107,12 @@ final class Models {
                     try(InputStream in=asset.createInputStream()){
                         opened=in;
                         check();
+                        if(pack>=0){
+                            status="正在导入并校验模型";
+                            HaasFiles.pack(pack).ingest(app.getNoBackupFilesDir(),in);
+                            notice="模型已就绪";
+                            return;
+                        }
                         copy(in,part);
                     }finally{opened=null;}
                 }

@@ -59,7 +59,7 @@ final class ConfirmationView extends LinearLayout {
         title.setTypeface(Typeface.DEFAULT_BOLD);title.setPadding(dp(12),0,0,0);
         settings=place(header,new ImageButton(a),48,48,0,0);
         settings.setImageResource(R.drawable.adjust);
-        settings.setContentDescription("翻译模型");
+        settings.setContentDescription("离线模型");
         touch(settings,v->a.options());
 
         text(this,"已选视频",15,MUTED,56,false);

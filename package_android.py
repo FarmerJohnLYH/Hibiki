@@ -61,7 +61,7 @@ def assemble():
         entries = [(p, p.name) for p in sorted((TMP / "dex").glob("*.dex"))]
         entries += [(p, p.relative_to(TMP).as_posix()) for p in sorted((TMP / "lib").glob("*/*.so"))]
         entries += [(p, p.as_posix()) for p in sorted(Path("assets").rglob("*"))
-                    if p.is_file() and not any(s.startswith(".") for s in p.parts)]
+                    if p.parts[1] not in ('asr','english','mt') and p.is_file() and not any(s.startswith(".") for s in p.parts)]
         for path, name in entries:
             info = zipfile.ZipInfo(name, (2000, 1, 1, 0, 0, 0))
             info.file_size = path.stat().st_size

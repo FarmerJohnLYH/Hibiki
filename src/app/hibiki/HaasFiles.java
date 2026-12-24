@@ -41,7 +41,30 @@ final class HaasFiles {
     static File installEnglish(File dir,Source source)throws IOException,InterruptedException{return EN.prepare(dir,source);}
     static File install(File dir,Source source)throws IOException,InterruptedException{return JA.prepare(dir,source);}
     static File verify(File dir)throws IOException,InterruptedException{return JA.validate(dir);}
-    private static final String DAMAGED = "内置识别模型校验失败，请重新安装应用。";
+    private static final HaasFiles MT=new HaasFiles("hy3-18b","翻译",1350,new String[]{
+        "model.gguf 1348432160 bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942"
+    });
+    static HaasFiles pack(int index){return index==0?JA:index==1?EN:MT;}
+    boolean ready(android.content.Context c){
+        try{inspect(new File(c.getNoBackupFilesDir(),name));return true;}
+        catch(Exception e){return false;}
+    }
+    static File translation(android.content.Context c)throws IOException{
+        try{
+            return new File(MT.prepare(c.getNoBackupFilesDir(),n->{throw new IOException(DAMAGED);}),"model.gguf");
+        }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
+    }
+    void ingest(File root,InputStream stream)throws Exception{
+        if(this==MT){prepare(root,n->stream);return;}
+        try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new BufferedInputStream(stream,262144))){
+            prepare(root,n->{
+                java.util.zip.ZipEntry e=zip.getNextEntry();
+                if(e==null||!n.equals(e.getName()))throw new IOException(DAMAGED);
+                return new FilterInputStream(zip){public void close(){}};
+            });
+        }
+    }
+    private static final String DAMAGED = "模型校验失败，请确认模型类型和文件完整性。";
     private File verified;
     private String[] stamps;
 
@@ -104,7 +127,7 @@ final class HaasFiles {
             HaasAsr.check();
             if (e instanceof IOException && (DAMAGED.equals(e.getMessage()) || noSpace.equals(e.getMessage())))
                 throw (IOException)e;
-            throw new IOException("无法准备内置"+language+"模型，请检查剩余存储空间。", e);
+            throw new IOException("无法准备"+language+"模型，请检查剩余存储空间。", e);
         }
     }
 
