@@ -27,5 +27,5 @@ unzip -p "$ROOT"/libs/ort.aar classes.jar > tmp/ort.jar
 lib=(deps/*.jar "${ORT_JAR:-tmp/ort.jar}" "$ROOT"/libs/*.jar "$AJ")
 cp=$(IFS=:; echo "${lib[*]}")
 java -XX:-UsePerfData -XX:TieredStopAtLevel=1 -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 11 -target 11 -proc:none -Xlint:-options -d classes -cp "$cp" gen/app/hibiki/R.java "$ROOT"/src/app/hibiki/*.java tests/*.java
-if [[ $# == 0 ]]; then set -- app.hibiki.Smoke app.hibiki.FlowTest app.hibiki.JobServiceTest app.hibiki.CodecRetryTest app.hibiki.AacFallbackTest app.hibiki.ModelTest app.hibiki.ScreenTest; fi
+if [[ $# == 0 ]]; then set -- app.hibiki.Smoke app.hibiki.FlowTest app.hibiki.ConfirmationTest app.hibiki.JobServiceTest app.hibiki.CodecRetryTest app.hibiki.AacFallbackTest app.hibiki.ModelTest app.hibiki.ScreenTest; fi
 java --add-opens=java.base/java.io=ALL-UNNAMED -Djava.io.tmpdir="${HIBIKI_TEST_TMP:-$PWD/tmp/test}" -Djava.library.path="${MT_NATIVE:-.}" -Droot="$ROOT" -Xmx3300M -XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=3 -Drobolectric.offline=true -Drobolectric.dependency.dir="$PWD/sdks" -Drobolectric.logging.enabled=true -cp "classes:$cp" org.junit.runner.JUnitCore "$@"

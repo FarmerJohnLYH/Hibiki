@@ -31,7 +31,15 @@ public class FlowTest {
         ctx=RuntimeEnvironment.getApplication();
         Job.reset();Job.worker=null;Job.cancelled=false;Draft.discard(ctx);
     }
-    @Test public void selectedLanguagePersistsAndTravelsWithTask(){
+    static void awaitFile(MainActivity a) throws Exception {
+        for(int i=0;i<200;i++){
+            shadowOf(Looper.getMainLooper()).idle();
+            if(a.review!=null&&a.review.generate.isEnabled())return;
+            Thread.sleep(10);
+        }
+        fail("File name unavailable");
+    }
+    @Test public void selectedLanguagePersistsAndTravelsWithTask()throws Exception{
         ctx.getSharedPreferences("audio",Context.MODE_PRIVATE).edit().clear().commit();
         try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctrl.get();
@@ -43,7 +51,12 @@ public class FlowTest {
             assertTrue(a.english);
             ctrl.recreate();a=ctrl.get();
             assertTrue(a.english);assertTrue(a.description.getText().toString().startsWith("英语"));
-            a.begin(Uri.parse("content://test.hibiki/en"));
+            a.onActivityResult(MainActivity.OPEN,Activity.RESULT_OK,new Intent().setData(Uri.parse("content://test.hibiki/en")));
+            assertEquals(Job.IDLE,Job.state);
+            assertNull(shadowOf((Application)a.getApplication()).getNextStartedService());
+            awaitFile(a);
+            assertEquals("英语",a.review.language.getText().toString());
+            a.review.generate.performClick();
             Intent job=shadowOf((Application)a.getApplication()).getNextStartedService();
             assertTrue(job.getBooleanExtra(Job.ENGLISH,false));
             assertFalse(a.description.isClickable());

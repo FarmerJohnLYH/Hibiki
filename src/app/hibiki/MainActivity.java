@@ -9,6 +9,8 @@ import android.provider.DocumentsContract;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
+import java.lang.ref.WeakReference;
+import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
     static final int OPEN=1,TREE=2,SAVE=3,MODEL=4;
@@ -18,6 +20,16 @@ public final class MainActivity extends Activity {
     Button primary,secondary,model;
     ProgressBar bar;
     int last=-1;
+    private ScrollView scroll;
+    private LinearLayout outer;
+    ConfirmationView review;
+    Uri selected;
+    private String display;
+    private long duration;
+    private int revision;
+    private Future<?> lookup;
+    private Runnable timeout;
+    private static final ExecutorService metadata=Executors.newFixedThreadPool(2);
     boolean started,english;
     private static final String PREFS="audio",ENGLISH="english";
     void chooseLanguage(){
@@ -25,7 +37,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("音轨语言")
             .setSingleChoiceItems(new String[]{"日语","英语"},english?1:0,(dialog,which)->{
                 dialog.dismiss();
-                if(busy())return;
+                if(busy()||Job.state==Job.READY)return;
                 english=which==1;
                 getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(ENGLISH,english).apply();
                 last=-1; refresh();
@@ -43,8 +55,9 @@ public final class MainActivity extends Activity {
         v.setLineSpacing(0,1.24f);v.setIncludeFontPadding(false);
         return v;
     }
-    Button button(boolean filled){
-        Button b=add(new Button(this),filled?30:6,-2);
+    Button button(boolean filled){return add(action(filled),filled?30:6,-2);}
+    Button action(boolean filled){
+        Button b=new Button(this);
         b.setTextColor(filled?Color.WHITE:GREEN);b.setTextSize(17);
         b.setAllCaps(false);b.setStateListAnimator(null);
         b.setMinimumHeight(dp(54));b.setPadding(dp(12),dp(13),dp(12),dp(13));
@@ -55,18 +68,20 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        scroll=new ScrollView(this);scroll.setFillViewport(true);
         if(Build.VERSION.SDK_INT>=35)scroll.setOnApplyWindowInsetsListener((v,i)->{
             android.graphics.Insets z=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             v.setPadding(z.left,z.top,z.right,z.bottom);return i;
         });
-        LinearLayout outer=new LinearLayout(this);outer.setGravity(Gravity.CENTER);outer.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(outer,new ScrollView.LayoutParams(-1,-2));
-        panel=new LinearLayout(this){
-            protected void onMeasure(int w,int h){
+        outer=new LinearLayout(this){
+            @Override protected void onMeasure(int w,int h){
                 super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(dp(480),MeasureSpec.getSize(w)),MeasureSpec.EXACTLY),h);
             }
         };
+        outer.setGravity(Gravity.CENTER);outer.setOrientation(LinearLayout.VERTICAL);
+        ScrollView.LayoutParams body=new ScrollView.LayoutParams(-1,-2);
+        body.gravity=Gravity.CENTER_HORIZONTAL;scroll.addView(outer,body);
+        panel=new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(32),dp(36),dp(32),dp(56));outer.addView(panel,new LinearLayout.LayoutParams(-1,-2));
         ImageView logo=add(new ImageView(this),0,72);
@@ -93,6 +108,11 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
         Draft.restore(this);
         if(state==null)receive(getIntent());
+        else{
+            Uri saved=state.getParcelable("selected");
+            if(valid(saved)&&Job.state!=Job.READY&&Job.state!=Job.RUN&&Job.state!=Job.WRITING)
+                select(saved,state.getString("display"),state.getLong("length"));
+        }
     }
     void say(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);receive(i);}
@@ -103,7 +123,7 @@ public final class MainActivity extends Activity {
             if(u==null&&i.getClipData()!=null)u=i.getClipData().getItemAt(0).getUri();
             if(!valid(u)){say("请分享本地视频，或直接选择视频。");return;}
             if(Job.state==Job.READY||busy()){say("请先完成当前任务。");return;}
-            begin(u);
+            select(u,null,0);
         }catch(Exception e){say("无法读取分享的文件，请直接选择视频。");}
     }
     boolean valid(Uri u){return u!=null&&"content".equals(u.getScheme())&&!TextUtils.isEmpty(u.getAuthority());}
@@ -124,17 +144,83 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
     boolean busy(){return Models.worker!=null||Job.worker!=null||Job.state==Job.RUN||Job.state==Job.WRITING;}
-    void begin(Uri u){
-        if(busy())return;
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        if(selected!=null){
+            state.putParcelable("selected",selected);
+            state.putString("display",display);
+            state.putLong("length",duration);
+        }
+    }
+    private void clearSelection(){
+        revision++;
+        if(lookup!=null)lookup.cancel(true);
+        if(timeout!=null)main.removeCallbacks(timeout);
+        lookup=null;timeout=null;selected=null;display=null;duration=0;
+        last=-1;
+    }
+    @Override protected void onDestroy(){
+        clearSelection();
+        super.onDestroy();
+    }
+    private void select(Uri uri,String known,long ms){
+        clearSelection();
+        selected=uri;display=known;duration=ms;
+        if(review==null){
+            review=new ConfirmationView(this);
+            outer.addView(review,new LinearLayout.LayoutParams(-1,-1));
+        }
+        scroll.scrollTo(0,0);
+        refresh();
+        if(known!=null&&ms!=0)return;
+        final int current=revision;
+        Context app=getApplicationContext();
+        WeakReference<MainActivity> owner=new WeakReference<>(this);
+        Handler ui=main;
+        timeout=()->{
+            if(revision!=current)return;
+            if(display==null)display="";
+            if(duration==0)duration=-1;
+            refresh();
+        };
+        ui.postDelayed(timeout,3000);
+        lookup=metadata.submit(()->{
+            if(known==null){
+                String name=FilesIO.displayName(app,uri);
+                ui.post(()->deliver(owner,current,name,0));
+            }
+            if(!Thread.currentThread().isInterrupted()){
+                long length=FilesIO.duration(app,uri);
+                ui.post(()->deliver(owner,current,null,length));
+            }
+        });
+    }
+    private static void deliver(WeakReference<MainActivity> owner,int current,String name,long length){
+        MainActivity a=owner.get();
+        if(a==null||a.revision!=current||a.selected==null)return;
+        if(name!=null)a.display=name;
+        if(length!=0){
+            a.duration=length;
+            if(a.timeout!=null)a.main.removeCallbacks(a.timeout);
+        }
+        a.refresh();
+    }
+    void confirm(){
+        if(!started||selected==null||display==null||busy()||Job.state==Job.READY)return;
+        Uri u=selected;
+        String source=display;
+        long length=duration;
+        clearSelection();
         Job.reset();Job.cancelled=false;Job.file=u;Job.msg="准备音轨";Job.state=Job.RUN;
         try{
-            if(startForegroundService(new Intent(this,Job.class).putExtra(Job.ENGLISH,english).setData(u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))==null)
+            if(startForegroundService(new Intent(this,Job.class).putExtra(Job.ENGLISH,english)
+                    .putExtra(Job.SOURCE_NAME,source).putExtra(Job.DURATION,length).setData(u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))==null)
                 throw new IllegalStateException();
         }catch(Exception e){Job.msg="请回到应用内重新选择视频。";Job.state=Job.ERROR;}
         refresh();
     }
     void pick(int kind){
-        if(busy())return;
+        if(busy()||((kind==OPEN||kind==MODEL)&&Job.state==Job.READY))return;
         Intent i;
         if(kind==MODEL)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -158,8 +244,10 @@ public final class MainActivity extends Activity {
         if(result!=RESULT_OK||data==null||busy())return;
         Uri u=data.getData();
         if(!valid(u)){say("请选择本地文件或文件夹。");return;}
+        if((kind==OPEN||kind==MODEL)&&Job.state==Job.READY)return;
         if(kind==MODEL){Models.start(this,u,english);last=-1;refresh();return;}
-        if(kind==OPEN){begin(u);return;}
+        if(kind==OPEN){select(u,null,0);return;}
+        if(selected!=null)return;
         if((kind!=TREE&&kind!=SAVE)||Job.body.isEmpty()){say("字幕已过期，请重新选择视频。");return;}
         Context app=getApplicationContext();int previous=Job.state;
         Job.state=Job.WRITING;Job.msg="正在保存";refresh();
@@ -186,6 +274,10 @@ public final class MainActivity extends Activity {
         if(!started)return;
         main.removeCallbacks(tick);
         Thread importing=Models.worker;
+        if(selected!=null&&(Job.state==Job.RUN||Job.state==Job.READY||Job.state==Job.WRITING))clearSelection();
+        boolean checking=selected!=null&&importing==null;
+        panel.setVisibility(checking?View.GONE:View.VISIBLE);
+        if(review!=null)review.setVisibility(checking?View.VISIBLE:View.GONE);
         if(importing!=null){
             last=-1;model.setVisibility(View.GONE);secondary.setVisibility(View.GONE);
             description.setClickable(false);description.setContentDescription(null);title.setText("导入翻译模型");description.setText(Models.status);
@@ -195,6 +287,11 @@ public final class MainActivity extends Activity {
             main.postDelayed(tick,300);return;
         }
         if(!Models.notice.isEmpty()){say(Models.notice);Models.notice="";last=-1;}
+        if(checking){
+            review.render(display,duration,english);
+            if(Job.worker!=null)main.postDelayed(tick,300);
+            return;
+        }
         int s=Job.state;
         boolean running=s==Job.RUN, ready=s==Job.READY, saved=s==Job.SAVED, writing=s==Job.WRITING;
         if(s!=last){
@@ -230,6 +327,10 @@ public final class MainActivity extends Activity {
         if(running||writing||Job.worker!=null)main.postDelayed(tick,300);
     }
     @Override public void onBackPressed(){
+        if(selected!=null){
+            if(Models.worker==null){clearSelection();refresh();}
+            return;
+        }
         if(Job.state==Job.READY){
             new AlertDialog.Builder(this).setMessage("字幕还没有保存，放弃这次结果？")
                 .setNegativeButton("返回",null).setPositiveButton("放弃",(d,w)->{if(Job.state==Job.READY){Draft.discard(this);Job.reset();refresh();}}).show();

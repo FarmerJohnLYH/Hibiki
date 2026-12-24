@@ -14,6 +14,27 @@ import static org.junit.Assert.*;
 @Config(sdk=35, qualifiers="zh-rCN-w393dp-h852dp-port-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ScreenTest {
+    @Test public void confirmation() throws Exception {
+        Job.reset();Draft.discard(RuntimeEnvironment.getApplication());
+        ConfirmationTest.register(RuntimeEnvironment.getApplication());
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();ConfirmationTest.choose(a,ConfirmationTest.VIDEO);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            // Fixture duration for this screenshot. No video is distributed with the test.
+            a.review.render("海边散步.mp4",1458000,false);
+            View root=a.getWindow().getDecorView();
+            int w=root.getWidth(),h=root.getHeight();
+            root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+            root.layout(0,0,w,h);
+            assertTrue(a.review.getHeight()>0);
+            Bitmap bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+            root.draw(new Canvas(bmp));
+            try(OutputStream out=new FileOutputStream("tmp/Confirmation-api35.png")){
+                assertTrue(bmp.compress(Bitmap.CompressFormat.PNG,100,out));
+            }
+        }
+    }
     @Test public void window() throws Exception {
         try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctrl.get();
