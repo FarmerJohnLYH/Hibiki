@@ -96,9 +96,14 @@ def run():
     visible("英语")
     print("Language switch and cancel replacement OK",flush=True)
     visible("生成字幕",True)
-    visible("未生成字幕",n=15)
-    capture("handled-error")
-    print("Explicit start and no-audio input handled",flush=True)
+    if "versionName=1.1.1" in adb("shell","dumpsys","package","app.hibiki"):
+        visible("未生成字幕",n=15)
+        capture("handled-error")
+    else:
+        visible("ASR-en.zip")
+        visible("Hy-MT3.gguf")
+        assert "app.hibiki/.Job" not in adb("shell","dumpsys","activity","services","app.hibiki")
+        capture("missing-models")
     assert 'FATAL EXCEPTION' not in adb('shell','logcat','-d','-b','crash')
     assert picker,"System picker was not verified"
 

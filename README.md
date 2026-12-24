@@ -2,7 +2,7 @@
 
 [下载 1.1.2 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.2/Hibiki-1.1.2.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
 
-离线将日语、英语视频转为同名简体中文 SRT。1.1.2 起安装包不含权重。先安装 APK，点首页「离线模型」，分别选择下列文件导入。ZIP 不要解压。导入后可以删除下载目录里的副本。应用无网络权限，下载按钮调用浏览器。
+离线将日语、英语视频转为同名简体中文 SRT。1.1.2 的安装包为 52.24 MB，不含权重。先安装 APK，点首页「离线模型」，分别选择下列文件导入。ZIP 不要解压。导入后可以删除下载目录里的副本。应用无网络权限，下载按钮调用浏览器。
 
 | 文件 | 用途 |
 |---|---|
@@ -86,9 +86,9 @@
 ## 兼容性与局限
 
 - 最低 API 26，目标 API 35，仅包含 arm64-v8a 和 x86_64 两种 64 位 ABI。翻译权重约 1.35 GB，需要连续的虚拟地址空间，不支持 32 位系统。导入模型需要额外的文件副本空间。安装时还需留出系统临时空间。
-- Android MediaExtractor 与 MediaCodec 只读取音轨，不转码视频。优先试本地 MP4 + AAC。厂商解码器、加密音轨、云文件提供器、封装版本和文件权限都会影响可用性。常见单、双声道 AAC-LC 有一个默认的 [JAAD](https://jaadec.sourceforge.net/) 后备解码器，依赖系统提供封装解析和 csd-0。没有默认 FFmpeg。选中云文件时，其文件提供器可能先联网下载。
+- Android MediaExtractor 与 MediaCodec 只读取音轨，不转码视频。优先试本地 MP4 + AAC。厂商解码器、加密音轨、云文件提供器、封装版本和文件权限都会影响可用性。常见单、双声道 AAC-LC 有一个内置的 [JAAD](https://jaadec.sourceforge.net/) 后备解码器，依赖系统提供封装解析和 csd-0。没有内置 FFmpeg。选中云文件时，其文件提供器可能先联网下载。
 - Foreground Service 在 API 35 及以上使用 mediaProcessing，29 至 34 使用 dataSync。任务持有有超时的局部唤醒锁。没有请求通知运行时权限，部分系统会隐藏后台通知。系统和厂商的省电限制仍可能中断长任务。
-- 只输出 UTF-8 CRLF 的简体中文 SRT。模型处理单个重组语句，无法还原缺失的上下文，模型可能混入外文或繁体字符，无法翻译的片段会以 [日] 或 [英] 标识原文。遇到人名、同音词、双重否定和角色关系时请核对原声。没有实时悬浮窗、默认播放器或 MX Player 插件。
+- 只输出 UTF-8 CRLF 的简体中文 SRT。模型处理单个重组语句，无法还原缺失的上下文，模型可能混入外文或繁体字符，无法翻译的片段会以 [日] 或 [英] 标识原文。遇到人名、同音词、双重否定和角色关系时请核对原声。没有实时悬浮窗、内置播放器或 MX Player 插件。
 
 
 ## 推理与模型来源
@@ -120,7 +120,7 @@
 
 ## 从源码构建
 
-工具链为 Linux x86-64、JDK 21、Python 3.11 以上、Android SDK Platform 35、Build Tools 35.0.0、D8 8.13.25。可先构建原生库并从上游拉取固定权重，或使用1.1.1 完整版 APK 恢复模型与原生库。首次从 Maven Central 获取应用依赖，也可加 --local-libs 指定已准备好的依赖目录。校验值在 inputs.sha256 中。原生代码可按 native/README.md 用 NDK r28c 重新编译，编译器或路径不同时产物可能不同。
+工具链为 Linux x86-64、JDK 21、Python 3.11 以上、Android SDK Platform 35、Build Tools 35.0.0、D8 8.13.25。可先构建原生库并从上游拉取固定权重，或使用 1.1.1 完整版 APK 恢复模型与原生库。首次从 Maven Central 获取应用依赖，也可加 --local-libs 指定已准备好的依赖目录。校验值在 inputs.sha256 中。原生代码可按 native/README.md 用 NDK r28c 重新编译，编译器或路径不同时产物可能不同。
 
 ```bash
 export ANDROID_SDK_ROOT=/absolute/path/to/sdk
@@ -138,6 +138,8 @@ bash build.sh
 输出为 out/Hibiki.apk。缺少签名文件时会在工程同级的 .hibiki-signing 创建本地签名，可设置 HIBIKI_SIGNING_DIR。请勿把私钥和口令提交到仓库。不同签名无法直接覆盖安装已有应用。
 
 ## 回归测试
+
+[1.1.2 构建与测试](https://github.com/FarmerJohnLYH/Hibiki/actions/runs/51619023205)检查 APK 大小、模型分离、签名和对齐。宿主机使用 `tests/PackTest.java` 对三份模型执行完整导入和损坏文件拒绝测试，Android 15 x86_64 模拟器检查安装、启动及导入入口。未在实体手机验证。旧版流程测试依赖随包模型，需要预先导入或设置测试夹具。
 
 [1.1.1 交互与安装验证](docs/1.1.1.md) · [界面测试复现](tests/robolectric/README.md) · [1.1.0 模型实测](TESTS.md) · [最初的三套设计](docs/interaction-review.png)
 
