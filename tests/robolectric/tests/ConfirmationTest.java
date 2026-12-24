@@ -21,8 +21,8 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk={26,35},qualifiers="zh-rCN-w360dp-h800dp-port-xhdpi")
 public class ConfirmationTest {
-    static final Uri VIDEO=Uri.parse("content://review.files/video");
-    static final Uri OTHER=Uri.parse("content://review.files/other");
+    static Uri video(){return Uri.parse("content://review.files/video");}
+    static Uri other(){return Uri.parse("content://review.files/other");}
     Application app;
     CountDownLatch gate;
     static class Provider extends FlowTest.Provider {
@@ -30,11 +30,11 @@ public class ConfirmationTest {
         volatile boolean onMain;
         @Override public MatrixCursor query(Uri u,String[] p,String s,String[] a,String o){
             onMain=Looper.myLooper()==Looper.getMainLooper();
-            if(VIDEO.equals(u)&&wait!=null){
+            if(video().equals(u)&&wait!=null){
                 try{wait.await(3,TimeUnit.SECONDS);}catch(InterruptedException ignored){}
             }
             MatrixCursor cur=new MatrixCursor(new String[]{OpenableColumns.DISPLAY_NAME});
-            if(title!=null)cur.addRow(new Object[]{OTHER.equals(u)?"替换.mkv":title});
+            if(title!=null)cur.addRow(new Object[]{other().equals(u)?"替换.mkv":title});
             return cur;
         }
         @Override public android.os.ParcelFileDescriptor openFile(Uri u,String mode)
@@ -63,7 +63,7 @@ public class ConfirmationTest {
     @Test public void previewLanguageRotationAndExactlyOneStart()throws Exception{
         provider.title="夏の海.第01集.mp4";
         try(ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup()){
-            MainActivity a=c.get();choose(a,VIDEO);
+            MainActivity a=c.get();choose(a,video());
             assertFalse(provider.onMain);assertNull(sent());assertNull(Job.file);
             assertEquals("夏の海.第01集.mp4",a.review.file.getText().toString());
             assertEquals("夏の海.第01集.srt",a.review.output.getText().toString());
@@ -74,11 +74,11 @@ public class ConfirmationTest {
             list.performItemClick(list.getAdapter().getView(1,null,list),1,1);
             c.recreate();a=c.get();FlowTest.awaitFile(a);
             assertEquals("英语",a.review.language.getText().toString());assertNull(sent());
-            assertEquals(View.VISIBLE,a.review.getVisibility());assertEquals(VIDEO,a.selected);
+            assertEquals(View.VISIBLE,a.review.getVisibility());assertEquals(video(),a.selected);
             provider.title="改名之后.mp4";
             a.review.generate.performClick();a.confirm();
             Intent i=sent();assertNotNull(i);assertNull(sent());
-            assertEquals(VIDEO,i.getData());assertTrue(i.getBooleanExtra(Job.ENGLISH,false));
+            assertEquals(video(),i.getData());assertTrue(i.getBooleanExtra(Job.ENGLISH,false));
             assertEquals("夏の海.第01集.srt",FilesIO.subtitleName(i.getStringExtra(Job.SOURCE_NAME)));
             assertTrue((i.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0);
             assertEquals(Job.RUN,Job.state);assertNull(a.selected);
@@ -86,37 +86,37 @@ public class ConfirmationTest {
     }
     @Test public void cancelReplacementAndBack()throws Exception{
         try(ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup()){
-            MainActivity a=c.get();choose(a,VIDEO);
+            MainActivity a=c.get();choose(a,video());
             a.review.change.performClick();
             assertEquals(Intent.ACTION_OPEN_DOCUMENT,shadowOf(a).getNextStartedActivity().getAction());
             a.onActivityResult(MainActivity.OPEN,Activity.RESULT_CANCELED,null);
-            assertEquals(VIDEO,a.selected);assertEquals("海边散步.srt",a.review.output.getText().toString());
+            assertEquals(video(),a.selected);assertEquals("海边散步.srt",a.review.output.getText().toString());
             a.onBackPressed();assertNull(a.selected);assertEquals(View.VISIBLE,a.panel.getVisibility());
             assertFalse(a.isFinishing());assertNull(sent());assertEquals(Job.IDLE,Job.state);
         }
     }
     @Test public void sharedStreamAndClipDoNotAutoStart()throws Exception{
-        Intent share=new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM,VIDEO);
+        Intent share=new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM,video());
         try(ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class,share).setup()){
             MainActivity a=c.get();FlowTest.awaitFile(a);
-            assertEquals(VIDEO,a.selected);assertNull(sent());
+            assertEquals(video(),a.selected);assertNull(sent());
             Intent next=new Intent(Intent.ACTION_SEND);
-            next.setClipData(ClipData.newRawUri("file",OTHER));
+            next.setClipData(ClipData.newRawUri("file",other()));
             a.onNewIntent(next);
-            FlowTest.awaitFile(a);assertEquals(OTHER,a.selected);assertNull(sent());
+            FlowTest.awaitFile(a);assertEquals(other(),a.selected);assertNull(sent());
             assertEquals("替换.srt",a.review.output.getText().toString());
             assertEquals(Job.IDLE,Job.state);
-            a.review.generate.performClick();assertEquals(OTHER,sent().getData());
+            a.review.generate.performClick();assertEquals(other(),sent().getData());
         }
     }
     @Test public void lateMetadataNeverReplacesNewerSelection()throws Exception{
         provider.wait=gate=new CountDownLatch(1);
         try(ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=c.get();
-            a.onActivityResult(MainActivity.OPEN,Activity.RESULT_OK,new Intent().setData(VIDEO));
-            a.confirm();assertNull(sent());choose(a,OTHER);
+            a.onActivityResult(MainActivity.OPEN,Activity.RESULT_OK,new Intent().setData(video()));
+            a.confirm();assertNull(sent());choose(a,other());
             gate.countDown();shadowOf(Looper.getMainLooper()).idle();
-            assertEquals(OTHER,a.selected);assertEquals("替换.srt",a.review.output.getText().toString());
+            assertEquals(other(),a.selected);assertEquals("替换.srt",a.review.output.getText().toString());
             assertNull(sent());
         }
     }
@@ -126,7 +126,7 @@ public class ConfirmationTest {
         assertEquals("时长未知",ConfirmationView.time(-1));
         provider.title=null;
         try(ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup()){
-            MainActivity a=c.get();choose(a,VIDEO);
+            MainActivity a=c.get();choose(a,video());
             assertEquals("字幕.srt",a.review.output.getText().toString());assertNull(sent());
             a.review.settings.performClick();
             assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing());
@@ -136,8 +136,8 @@ public class ConfirmationTest {
         Draft.keep(app,"原稿.srt",FlowTest.SAMPLE);
         try(ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=c.get();
-            a.onActivityResult(MainActivity.OPEN,Activity.RESULT_OK,new Intent().setData(VIDEO));
-            a.onNewIntent(new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM,OTHER));
+            a.onActivityResult(MainActivity.OPEN,Activity.RESULT_OK,new Intent().setData(video()));
+            a.onNewIntent(new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM,other()));
             assertNull(a.selected);assertEquals("原稿.srt",Job.name);assertEquals(Job.READY,Job.state);
             assertNull(sent());
         }

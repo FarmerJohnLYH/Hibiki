@@ -1,4 +1,4 @@
-name: Verify sharing and Android regressions
+name: Check confirmation inside the Robolectric sandbox
 on:
   push:
     branches: ['ui/confirm-video-1.1.1']

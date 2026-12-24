@@ -18,7 +18,7 @@ public class ScreenTest {
         Job.reset();Draft.discard(RuntimeEnvironment.getApplication());
         ConfirmationTest.register(RuntimeEnvironment.getApplication());
         try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
-            MainActivity a=ctrl.get();ConfirmationTest.choose(a,ConfirmationTest.VIDEO);
+            MainActivity a=ctrl.get();ConfirmationTest.choose(a,ConfirmationTest.video());
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             // Fixture duration for this screenshot. No video is distributed with the test.
             a.review.render("海边散步.mp4",1458000,false);
