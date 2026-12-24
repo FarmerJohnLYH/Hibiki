@@ -1,0 +1,5 @@
+nllb06 facebook/nllb-200-distilled-600M
+nllb13 facebook/nllb-200-distilled-1.3B
+m2m04 facebook/m2m100_418M
+m2m12 facebook/m2m100_1.2B
+opus-en Helsinki-NLP/opus-mt-en-zh

@@ -8,6 +8,7 @@ def score(rows,cases):
     result={}
     for lang in ('ja','en'):
         lines=[r for r in rows if r[1]==lang]
+        if not lines:continue
         assert [r[0] for r in lines]==[c['id'] for c in cases]
         predictions=[r[3] if r[3] and '[英]' not in r[3] and '[日]' not in r[3] else '' for r in lines]
         seconds=[float(r[2]) for r in lines]

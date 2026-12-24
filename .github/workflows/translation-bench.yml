@@ -8,40 +8,24 @@ on:
       - 'tests/translation/**'
 permissions:
   contents: read
-  actions: read
 jobs:
-  benchmark:
+  seq2seq:
     name: MT ${{ matrix.model }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 15
+      max-parallel: 5
       matrix:
-        model: [hy3app, hy3, hy3q8, hy2, hy2q8, hymanga, hy15, q3-17, q3-06, q25-05, q25-15, q3-4, gemma-027, gemma-1, sakura, q25-7, interpreter, haidass, orion, hy2q6, q25-15q5, q3-17q8, q3-4base, gemma-4, sakura-small, q3-8]
+        model: [nllb06, nllb13, m2m04, m2m12, opus-en]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: actions/download-artifact@v4
-        with:
-          name: linux-jni
-          path: native/out/linux
-          github-token: ${{ github.token }}
-          run-id: 51543637222
-      - name: Translate and score
-        run: |
-          python3 -m pip install -q sacrebleu==2.5.1
-          lscpu | grep -i 'Model name'
-          python3 -u tests/translation/run.py "${{ matrix.model }}"
-      - name: Show JVM failure category
-        if: failure()
-        run: |
-          grep -hE '^# ( SIG|Problematic frame|C  )' hs_err_pid*.log 2>/dev/null | head -n 5 || true
+      - run: |
+          python3 -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.8.0
+          python3 -m pip install -q transformers==4.55.4 sentencepiece==0.2.1 sacrebleu==2.5.1 sacremoses==0.1.1 protobuf
+          python3 -u tests/translation/seq2seq.py "${{ matrix.model }}"
       - uses: actions/upload-artifact@v4
         with:
           name: results-${{ matrix.model }}
