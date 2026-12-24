@@ -8,10 +8,17 @@ on:
       - 'tests/translation/**'
 permissions:
   contents: read
+  actions: read
 jobs:
-  build:
+  benchmark:
+    name: MT ${{ matrix.model }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix:
+        model: [hy3app, hy3, hy3q8, hy2, hy2q8, hymanga, hy15, q3-17, q3-06, q25-05, q25-15, q3-4, gemma-027, gemma-1, sakura, hy3-7, hy2-7, q25-7, interpreter, haidass, orion, index]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,17 +27,18 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: |
-          sudo apt-get -qq update && sudo apt-get -qq install -y ninja-build
-          mkdir -p "$RUNNER_TEMP/llama"
-          export LLAMA_SRC="$RUNNER_TEMP/llama"
-          curl -fLsS --retry 3 https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/v1.2.0 -o "$RUNNER_TEMP/src.tgz"
-          echo "37b7738ab4410424bc0534720c39b9cfd0157f2ee99f971b2428f512c386f895  $RUNNER_TEMP/src.tgz" | sha256sum -c -
-          tar xf "$RUNNER_TEMP/src.tgz" -C "$LLAMA_SRC" --strip-components=1
-          JOBS=4 bash native/linux.sh
-          test -s native/out/linux/libhibikimt.so
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: linux-jni
-          path: native/out/linux/libhibikimt.so
-          retention-days: 3
+          path: native/out/linux
+          github-token: ${{ github.token }}
+          run-id: 51542875022
+      - name: Translate and score
+        run: |
+          python3 -m pip install -q sacrebleu==2.5.1
+          python3 -u tests/translation/run.py "${{ matrix.model }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.model }}
+          path: out/translation/${{ matrix.model }}/result.json
+          retention-days: 10
