@@ -303,13 +303,13 @@ public final class MainActivity extends Activity {
             String filename=FilesIO.subtitleName(display==null?"":display);
             Uri video=selected;
             metadata.execute(()->{
-                String result;
+                String info;
                 try{
                     String found=Origins.existing(this,u,filename);
-                    result=found==null?"未找到同名字幕。":"已有同名字幕。\n"+found;
+                    info=found==null?"未找到同名字幕。":"已有同名字幕。\n"+found;
                     if(FilesIO.sameParent(video,u))FilesIO.remember(this,u);
-                }catch(Exception e){result="无法检查该文件夹。";}
-                String label=result;
+                }catch(Exception e){info="无法检查该文件夹。";}
+                String label=info;
                 main.post(()->{
                     if(generation==revision&&started&&!isFinishing())
                         new AlertDialog.Builder(this).setTitle(filename).setMessage(label).setPositiveButton("关闭",null).show();
