@@ -37,7 +37,7 @@ final class Origins {
         }catch(Exception ignored){}
     }
     static String existing(Context c,Uri tree,String name)throws Exception{
-        String root=DocumentsContract.getTreeDocumentId(tree);
+        String root=FilesIO.directoryId(tree);
         Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,root);
         String[] cols={Document.COLUMN_DISPLAY_NAME,Document.COLUMN_DOCUMENT_ID};
         try(Cursor cur=c.getContentResolver().query(children,cols,null,null,null)){

@@ -24,7 +24,78 @@ public final class MainActivity extends Activity {
     private LinearLayout outer;
     ConfirmationView review;
     Uri selected;
-    static final int OUTPUT=8;
+    static final int OUTPUT=8,ADD=9,GRANT=10;
+    private java.util.ArrayList<Uri> targets;
+    private String[] parents;
+    private boolean planning;
+    private void plan(){
+        if(planning)return;
+        planning=true;
+        int token=revision;
+        java.util.ArrayList<Uri> inputs=batch==null?new java.util.ArrayList<>(java.util.Collections.singletonList(selected)):new java.util.ArrayList<>(batch);
+        Context app=getApplicationContext();
+        metadata.execute(()->{
+            String[] ids=new String[inputs.size()];
+            java.util.ArrayList<Uri> result=new java.util.ArrayList<>();
+            for(int n=0;n<inputs.size();n++){
+                Uri item=inputs.get(n);
+                ids[n]=FilesIO.location(app,item);
+                Uri output=null;
+                try{output=FilesIO.authorized(app,item);}catch(Exception ignored){}
+                result.add(output);
+            }
+            main.post(()->{
+                if(token!=revision||selected==null)return;
+                planning=false;
+                if(!started||busy())return;
+                parents=ids;targets=result;advance();
+            });
+        });
+    }
+    private void advance(){
+        if(targets==null||selected==null||busy()||Job.state==Job.READY)return;
+        int n=targets.indexOf(null);
+        if(n<0){launch();return;}
+        if(parents[n]==null){
+            if(batch==null){targets=null;launch();return;}
+            int token=revision;
+            Uri item=batch.get(n);
+            metadata.execute(()->{
+                String filename=FilesIO.displayName(this,item);
+                main.post(()->{
+                    if(token==revision&&!isFinishing()&&!isDestroyed())
+                        new AlertDialog.Builder(this).setTitle("选择第 "+(n+1)+" 个文件的目录")
+                            .setMessage(""+filename+"\n系统没有提供路径，请选择视频所在目录。")
+                            .setPositiveButton("选择目录",(d,w)->pick(GRANT)).setNegativeButton("取消",null).show();
+                });
+            });
+        }else{
+            say("请允许访问 "+parents[n]+"，也可选择它的上级文件夹。");
+            pick(GRANT);
+        }
+    }
+    private void granted(Uri tree){
+        if(targets==null||parents==null||selected==null||busy()||Job.state==Job.READY)return;
+        int n=targets.indexOf(null);
+        if(n<0)return;
+        if(parents[n]==null)targets.set(n,tree);
+        else{
+            if(FilesIO.under(tree,parents[n])==null){
+                new AlertDialog.Builder(this).setTitle("所选文件夹不包含视频")
+                    .setMessage("需要访问 "+parents[n]+"。若系统限制访问，可以为这一个目录另选保存位置。")
+                    .setPositiveButton("重新选择",(d,w)->pick(GRANT))
+                    .setNeutralButton("改存这里",(d,w)->{
+                        if(targets==null)return;
+                        for(int i=0;i<parents.length;i++)if(parents[n].equals(parents[i]))targets.set(i,tree);
+                        advance();
+                    }).setNegativeButton("取消",null).show();
+                return;
+            }
+            FilesIO.remember(this,tree);
+            for(int i=0;i<parents.length;i++)if(targets.get(i)==null)targets.set(i,FilesIO.under(tree,parents[i]));
+        }
+        advance();
+    }
     java.util.ArrayList<Uri> batch;
     int lanes=1;
     void chooseLanes(){
@@ -127,13 +198,24 @@ public final class MainActivity extends Activity {
             batch=state.getParcelableArrayList("batch");lanes=state.getInt("lanes",1);
             if(valid(saved)&&Job.state!=Job.READY&&Job.state!=Job.RUN&&Job.state!=Job.WRITING)
                 select(saved,state.getString("display"),state.getLong("length"),batch,lanes);
+            if(selected!=null){parents=state.getStringArray("parents");targets=state.getParcelableArrayList("destinations");}
         }
     }
     void say(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);receive(i);}
     void receive(Intent i){
-        if(i==null||!Intent.ACTION_SEND.equals(i.getAction()))return;
+        if(i==null)return;
         try{
+            if(Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())){
+                java.util.ArrayList<Uri> items=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if(items!=null&&!items.isEmpty()){
+                    ClipData clips=ClipData.newRawUri("video",items.get(0));
+                    for(int k=1;k<items.size();k++)clips.addItem(new ClipData.Item(items.get(k)));
+                    i.setClipData(clips);
+                }
+                onActivityResult(OPEN,RESULT_OK,i);return;
+            }
+            if(!Intent.ACTION_SEND.equals(i.getAction()))return;
             Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);
             if(u==null&&i.getClipData()!=null)u=i.getClipData().getItemAt(0).getUri();
             if(!valid(u)){say("请分享本地视频，或直接选择视频。");return;}
@@ -167,13 +249,14 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(state);
         if(selected!=null){
             state.putParcelable("selected",selected);
+            state.putStringArray("parents",parents);state.putParcelableArrayList("destinations",targets);
             state.putParcelableArrayList("batch",batch);state.putInt("lanes",lanes);
             state.putString("display",display);
             state.putLong("length",duration);
         }
     }
     private void clearSelection(){
-        revision++;
+        revision++;planning=false;parents=null;targets=null;
         if(lookup!=null)lookup.cancel(true);
         if(timeout!=null)main.removeCallbacks(timeout);
         lookup=null;timeout=null;batch=null;lanes=1;selected=null;display=null;duration=0;
@@ -231,18 +314,18 @@ public final class MainActivity extends Activity {
         if(!HaasFiles.pack(english?1:0).ready(this)||(!Models.active(this)&&!HaasFiles.pack(2).ready(this))){
             say("请下载或手动导入所需模型。");options();return;
         }
-        if(batch!=null){pick(OUTPUT);return;}
-        launch(null);
+        plan();
     }
-    private void launch(Uri folder){
+    private void launch(){
         Uri u=selected;
         Intent request=new Intent(this,Job.class).putExtra(Job.ENGLISH,english);
         if(batch!=null){
             ClipData clips=ClipData.newRawUri("video",u);
             for(int n=1;n<batch.size();n++)clips.addItem(new ClipData.Item(batch.get(n)));
             request.setClipData(clips);
-            request.putExtra("folder",folder).putExtra("lanes",lanes);
+            request.putParcelableArrayListExtra("folders",targets).putExtra("lanes",lanes);
         }
+        if(batch==null&&targets!=null)request.putExtra("singleFolder",targets.get(0));
         String source=display;
         long length=duration;
         clearSelection();
@@ -259,9 +342,9 @@ public final class MainActivity extends Activity {
         Intent i;
         if((kind>=MODEL&&kind<OUTPUT))i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        else if(kind==OPEN)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addCategory(Intent.CATEGORY_OPENABLE)
+        else if(kind==OPEN||kind==ADD)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"video/*","audio/*","application/ogg","application/x-matroska"});
-        else if(kind==TREE||kind==OUTPUT)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        else if(kind==TREE||kind==OUTPUT||kind==GRANT)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
                           Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
         else i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -271,24 +354,33 @@ public final class MainActivity extends Activity {
                 Uri hint=FilesIO.suggested(kind==OUTPUT?selected:Job.file);
                 if(hint!=null)i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,hint);
             }
+            if(kind==GRANT&&targets!=null&&targets.contains(null)){
+                String id=parents[targets.indexOf(null)];
+                if(id!=null)i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,DocumentsContract.buildDocumentUri(FilesIO.STORAGE,id));
+            }
             startActivityForResult(i,kind);
         }catch(Exception e){if(kind==TREE)pick(SAVE);else say("请启用系统文件选择器后重试。");}
     }
     @Override protected void onActivityResult(int kind,int result,Intent data){
         super.onActivityResult(kind,result,data);
         if(result!=RESULT_OK||data==null||busy())return;
-        if(kind==OPEN&&data.getClipData()!=null){
+        if(kind==OPEN||kind==ADD){
             if(Job.state==Job.READY)return;
             ClipData clips=data.getClipData();
             java.util.LinkedHashSet<Uri> files=new java.util.LinkedHashSet<>();
-            for(int n=0;n<clips.getItemCount();n++){
+            if(kind==ADD){
+                if(selected==null)return;
+                if(batch==null)files.add(selected);else files.addAll(batch);
+            }
+            if(clips==null&&valid(data.getData()))files.add(data.getData());
+            for(int n=0;clips!=null&&n<clips.getItemCount();n++){
                 Uri item=clips.getItemAt(n).getUri();
                 if(!valid(item)){say("请选择可读取的视频。");return;}
                 files.add(item);
             }
             if(files.size()>100){say("每批最多 100 个文件。");return;}
             if(!files.isEmpty()){
-                select(files.iterator().next(),null,0,files.size()>1?new java.util.ArrayList<>(files):null,1);
+                select(files.iterator().next(),null,0,files.size()>1?new java.util.ArrayList<>(files):null,kind==ADD?lanes:1);
                 return;
             }
         }
@@ -296,9 +388,10 @@ public final class MainActivity extends Activity {
         if(!valid(u)){say("请选择本地文件或文件夹。");return;}
         if((kind==OPEN||(kind>=MODEL&&kind<OUTPUT))&&Job.state==Job.READY)return;
         if((kind>=MODEL&&kind<OUTPUT)){Models.start(this,u,english,kind-5);last=-1;refresh();return;}
+        if(kind==GRANT){if(DocumentsContract.isTreeUri(u))granted(u);return;}
         if(kind==OUTPUT){
             if(selected==null||Job.state==Job.READY||!DocumentsContract.isTreeUri(u))return;
-            if(batch!=null){launch(u);return;}
+            if(batch!=null)return;
             final int generation=revision;
             String filename=FilesIO.subtitleName(display==null?"":display);
             Uri video=selected;

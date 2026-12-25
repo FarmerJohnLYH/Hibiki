@@ -58,9 +58,9 @@ adb("shell","svc","wifi","disable")
 adb("shell","svc","data","disable")
 adb("shell","am","force-stop","app.hibiki")
 adb("shell","am","start","-W","-n","app.hibiki/.MainActivity")
-for name in ["VoiceA.wav","VoiceB.wav"]:
-    adb("push","jfk.wav","/sdcard/Download/"+name)
-    adb("shell","am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file:///sdcard/Download/"+name)
+for group in ["One","Two"]:
+    adb("shell","mkdir","-p","/sdcard/Movies/"+group)
+    adb("push","jfk.wav","/sdcard/Movies/"+group+"/Voice.wav")
 
 def tap(pattern,hold=False,optional=False):
     for attempt in range(2):
@@ -77,41 +77,46 @@ def tap(pattern,hold=False,optional=False):
     print([(el.get("text") or el.get("content-desc")) for el in nodes if el.get("text") or el.get("content-desc")])
     raise AssertionError(pattern)
 
-def batch(parallel):
-    visible("选择",True)
-    if not any("VoiceA.wav" in (n.get("text") or "") for n in ui().iter("node")):
-        tap("Show roots")
-        tap("Downloads")
+def choose(group):
+    tap("Show roots")
+    nodes=list(ui().iter("node"))
+    print([n.get("text") for n in nodes if n.get("text")])
+    tap("sdk.*|Pixel.*|Internal storage|Android SDK.*|Android Emulator.*")
+    tap("Movies")
+    tap(group)
     tap("List view",optional=True)
-    tap("VoiceA[.]wav",True)
-    tap("VoiceB[.]wav")
-    tap("Select|Open|Done|Choose")
+    tap("Voice[.]wav")
+
+def batch(first):
+    visible("选择",True)
+    choose("One")
+    visible("继续添加视频",True)
+    choose("Two")
     visible("共 2 个")
-    if parallel:
+    if first:
         visible("并行数量",True)
         visible("同时 2 个",True)
-    visible("选择保存文件夹并开始",True)
-    if not any((n.get("text") or "")=="VoiceA.srt" for n in ui().iter("node")):
-        if not tap("Documents",optional=True):
-            tap("Show roots")
-            nodes=list(ui().iter("node"))
-            print([n.get("text") for n in nodes if n.get("text")])
-            tap("sdk.*|Pixel.*|Internal storage|Android SDK.*|Android Emulator.*")
-            tap("Documents")
-    tap("Use this folder")
-    tap("Allow",optional=True)
+    visible("批量生成字幕",True)
+    if first:
+        for group in ["One","Two"]:
+            visible(group)
+            tap("Use this folder")
+            tap("Allow",optional=True)
     wait_for("队列结束",300)
+
 batch(True)
 visible("保存 2")
-for n in ["VoiceA","VoiceB"]:
-    data=adb("exec-out","cat","/sdcard/Documents/"+n+".srt")
+for group in ["One","Two"]:
+    data=adb("exec-out","cat","/sdcard/Movies/"+group+"/Voice.srt")
     assert "-->" in data
-    print(n,data[:120])
+    print(group,data[:110])
 Path("edited.srt").write_text("modified")
-adb("push","edited.srt","/sdcard/Documents/VoiceB.srt")
+adb("push","edited.srt","/sdcard/Movies/Two/Voice.srt")
+adb("shell","am","force-stop","app.hibiki")
+adb("shell","am","start","-W","-n","app.hibiki/.MainActivity")
 batch(False)
 visible("跳过 2",True)
 visible("来源未确认")
 visible("默认 Hy-MT3")
-assert adb("exec-out","cat","/sdcard/Documents/VoiceB.srt")=="modified"
-print("Parallel, serial, provenance and no overwrite OK")
+assert adb("exec-out","cat","/sdcard/Movies/Two/Voice.srt")=="modified"
+print("Separate folders, same basename, retained grants, provenance and no overwrite OK")

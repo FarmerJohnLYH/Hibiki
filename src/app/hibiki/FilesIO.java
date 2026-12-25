@@ -58,9 +58,40 @@ final class FilesIO {
                 "com.android.externalstorage.documents".equals(file.getAuthority())&&parent.equals(DocumentsContract.getTreeDocumentId(folder));
         }catch(Exception ignored){return false;}
     }
+    static String directoryId(Uri tree){
+        try{return DocumentsContract.getDocumentId(tree);}
+        catch(IllegalArgumentException e){return DocumentsContract.getTreeDocumentId(tree);}
+    }
+    static final String STORAGE="com.android.externalstorage.documents";
+    static String location(Context c,Uri u){
+        if(STORAGE.equals(u.getAuthority()))return parent(u);
+        if(android.os.Build.VERSION.SDK_INT<29)return null;
+        String authority=u.getAuthority();
+        if(!"media".equals(authority)&&!"com.android.providers.media.documents".equals(authority)
+                &&!"com.android.providers.downloads.documents".equals(authority))return null;
+        try(Cursor cur=c.getContentResolver().query(u,new String[]{"relative_path","volume_name"},null,null,null)){
+            if(cur==null||!cur.moveToFirst())return null;
+            String path=cur.getString(0),volume=cur.getString(1);
+            if(path==null||volume==null||path.contains("..")||path.startsWith("/")||path.contains(":"))return null;
+            if(volume.equals("external_primary"))volume="primary";
+            else if(volume.matches("(?i)[0-9a-f]{4}-[0-9a-f]{4}"))volume=volume.toUpperCase(Locale.ROOT);
+            else return null;
+            return volume+":"+path.replaceFirst("/+$","");
+        }catch(Exception e){return null;}
+    }
+    static Uri under(Uri grant,String id){
+        if(id==null||!STORAGE.equals(grant.getAuthority()))return null;
+        String root=DocumentsContract.getTreeDocumentId(grant);
+        if(!id.equals(root)&&!id.startsWith(root.endsWith(":")?root:root+"/"))return null;
+        for(String part:id.split("/"))if(part.equals("..")||part.equals("."))return null;
+        return DocumentsContract.buildDocumentUriUsingTree(grant,id);
+    }
     static Uri authorized(Context c,Uri file){
         for(UriPermission p:c.getContentResolver().getPersistedUriPermissions()){
-            if(p.isWritePermission()&&p.isReadPermission()&&sameParent(file,p.getUri()))return p.getUri();
+            if(p.isWritePermission()&&p.isReadPermission()&&DocumentsContract.isTreeUri(p.getUri())){
+                Uri match=under(p.getUri(),location(c,file));
+                if(match!=null)return match;
+            }
         }
         return null;
     }
@@ -69,9 +100,7 @@ final class FilesIO {
             ContentResolver cr=c.getContentResolver();
             int flags=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
             cr.takePersistableUriPermission(tree,flags);
-            for(UriPermission p:cr.getPersistedUriPermissions()){
-                if(!tree.equals(p.getUri())&&DocumentsContract.isTreeUri(p.getUri()))cr.releasePersistableUriPermission(p.getUri(),flags);
-            }
+
         }catch(Exception ignored){}
     }
     static void write(Context c,Uri target,String body)throws IOException{
@@ -84,7 +113,7 @@ final class FilesIO {
     static final class Exists extends IOException {}
     static void saveIn(Context c, Uri tree,String name,String content)throws Exception{
         ContentResolver cr=c.getContentResolver();
-        String id=DocumentsContract.getTreeDocumentId(tree);
+        String id=directoryId(tree);
         Uri parent=DocumentsContract.buildDocumentUriUsingTree(tree,id);
         Uri kids=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
         try(Cursor cur=cr.query(kids,new String[]{Document.COLUMN_DISPLAY_NAME},null,null,null)){

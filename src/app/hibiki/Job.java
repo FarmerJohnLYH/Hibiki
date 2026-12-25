@@ -27,6 +27,7 @@ public final class Job extends Service {
     static final String ENGLISH="app.hibiki.EXTRA_ENGLISH";
     static final String SOURCE_NAME="app.hibiki.EXTRA_SOURCE_NAME", DURATION="app.hibiki.EXTRA_DURATION";
     private boolean english;
+    private Uri singleFolder;
     private long lastNotify;
     private volatile boolean timedOut;
     private PowerManager.WakeLock lock;
@@ -67,9 +68,10 @@ public final class Job extends Service {
             final Uri u=i.getData();
             String display=i.getStringExtra(SOURCE_NAME);
             long duration=i.getLongExtra(DURATION,-1);
-            Uri folder=i.getParcelableExtra("folder");
-            worker=folder==null?new Thread(()->runJob(u,display,duration),"subtitle-worker"):
-                new Thread(()->batch(i.getClipData(),folder,i.getIntExtra("lanes",1)),"subtitle-queue");
+            ArrayList<Uri> folders=i.getParcelableArrayListExtra("folders");
+            singleFolder=i.getParcelableExtra("singleFolder");
+            worker=folders==null?new Thread(()->runJob(u,display,duration),"subtitle-worker"):
+                new Thread(()->batch(i.getClipData(),folders,i.getIntExtra("lanes",1)),"subtitle-queue");
             worker.start();
         }catch(Throwable e){worker=null;fail("无法启动后台处理，请回到应用重试。");stopSelf();}
         return START_NOT_STICKY;
@@ -220,7 +222,7 @@ public final class Job extends Service {
         progress=finished*100/total;
         batchTitle="已处理 "+finished+" / "+total+" · 最多 "+lanes.length+" 个并行";
     }
-    private void batch(ClipData clips,Uri tree,int parallel){
+    private void batch(ClipData clips,List<Uri> folders,int parallel){
         String detail="队列启动失败";
         try{
             total=clips.getItemCount();finished=0;
@@ -235,7 +237,8 @@ public final class Job extends Service {
             for(int k=0;k<total&&!cancelled;k++){
                 String display=FilesIO.displayName(this,clips.getItemAt(k).getUri());
                 outputs[k]=display.isEmpty()?"字幕-"+(k+1)+".srt":FilesIO.subtitleName(display);
-                if(!reserved.add(outputs[k]))lines[k]="跳过 · 队列内重名";
+                Uri target=folders.get(k);
+                if(!reserved.add(target.getAuthority()+"\u0001"+FilesIO.directoryId(target)+"\u0001"+outputs[k]))lines[k]="跳过 · 队列内重名";
             }
             Runnable consume=()->{
                 while(!cancelled){
@@ -246,6 +249,7 @@ public final class Job extends Service {
                         check();
                         if(lines[k]!=null){skipped.incrementAndGet();continue;}
                         Uri u=clips.getItemAt(k).getUri();
+                        Uri tree=folders.get(k);
                         String existing=Origins.existing(this,tree,outputs[k]);
                         if(existing!=null){lines[k]="已存在 · "+existing;skipped.incrementAndGet();continue;}
                         Result r=generate(u,0);
@@ -287,7 +291,7 @@ public final class Job extends Service {
         String finalMsg="";
         try{
             check();file=u;name=display==null?FilesIO.name(this,u):FilesIO.subtitleName(display);
-            Uri known=FilesIO.authorized(this,u);
+            Uri known=singleFolder!=null?singleFolder:FilesIO.authorized(this,u);
             if(known!=null){
                 try{
                     String found=Origins.existing(this,known,name);
@@ -302,11 +306,11 @@ public final class Job extends Service {
             Draft.keep(this,name,text);
             finish=READY;finalMsg="请选择字幕保存位置";
             try{
-                Uri tree=FilesIO.authorized(this,u);
+                Uri tree=singleFolder!=null?singleFolder:FilesIO.authorized(this,u);
                 if(tree!=null){
                     FilesIO.saveIn(this,tree,name,text);
                     Draft.discard(this);
-                    finish=SAVED;finalMsg="已保存到视频所在文件夹";
+                    finish=SAVED;finalMsg="已保存字幕";
                 }
             }catch(FilesIO.Exists e){finalMsg="已有同名字幕，请另存一份。";}
             catch(Exception e){finalMsg="请重新选择可写的保存位置。";}
