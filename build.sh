@@ -20,6 +20,11 @@ AJ=${ANDROID_JAR:-$DEFAULT_JAR}
 KEYDIR=${HIBIKI_SIGNING_DIR:-$ROOT/../.hibiki-signing}
 KEY=$KEYDIR/release.p12
 PASS=$KEYDIR/pass.txt
+# Release builds must fail closed if the long-lived identity is absent or different.
+EXPECTED=4a289d0cfde777238ed0e7840272bb050ff4c1b7b9b854274f69aed10e5c4ee9
+[[ -s "$KEY" && -s "$PASS" ]] || { echo 'Restore the original private Hibiki signing backup.' >&2; exit 1; }
+actual=$(keytool -exportcert -keystore "$KEY" -storepass:file "$PASS" -alias hibiki | sha256sum | cut -d ' ' -f1)
+[[ "$actual" == "$EXPECTED" ]] || { echo "Unexpected signing certificate. Release blocked." >&2; exit 1; }
 OUTPUT=${HIBIKI_OUTPUT:-$ROOT/out}
 mkdir -p out "$OUTPUT"
 TMP=$(mktemp -d "${HIBIKI_BUILD_TMP:-$ROOT/out}/temp.XXXXXXXX")
@@ -52,22 +57,12 @@ python3 package_android.py assemble "$TMP"
 "$BT/zipalign" -f -P 16 32 "$TMP/base.apk" "$TMP/aligned.apk"
 rm -f -- "$TMP/base.apk"
 echo '[4/5] Signing'
-if [[ ! -e "$KEY" && ! -e "$PASS" ]]; then
-    echo "Creating signing key outside source tree: $KEYDIR (keep both files private)."
-    (
-        umask 077
-        mkdir -p "$KEYDIR"
-        python3 -c 'import secrets, sys; open(sys.argv[1], "x").write(secrets.token_hex(32)+"\n")' "$PASS"
-        keytool -genkeypair -keystore "$KEY" -storetype PKCS12 -alias hibiki \
-            -storepass:file "$PASS" -keypass:file "$PASS" -keyalg RSA -keysize 3072 \
-            -validity 10950 -dname "CN=Hibiki" -noprompt
-    )
-fi
-[[ -s "$KEY" && -s "$PASS" ]] || { echo "Missing key or password. Restore the files in $KEYDIR." >&2; exit 1; }
 "$BT/apksigner" sign --alignment-preserved true --ks "$KEY" --ks-key-alias hibiki --ks-pass "file:$PASS" \
     --v4-signing-enabled false --out "$TMP/Hibiki.apk" "$TMP/aligned.apk"
 echo '[5/5] Checking signatures, 16 KiB alignment and manifest'
-"$BT/apksigner" verify --verbose --print-certs "$TMP/Hibiki.apk"
+"$BT/apksigner" verify --verbose --print-certs "$TMP/Hibiki.apk" | tee "$TMP/signature.txt"
+grep -Fxq "Signer #1 certificate SHA-256 digest: $EXPECTED" "$TMP/signature.txt"
+[[ $(grep -c 'certificate SHA-256 digest:' "$TMP/signature.txt") == 1 ]]
 "$BT/zipalign" -c -P 16 32 "$TMP/Hibiki.apk"
 "$BT/aapt" dump badging "$TMP/Hibiki.apk" | grep -E '^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity):'
 mv -f -- "$TMP/Hibiki.apk" "$OUTPUT/Hibiki.apk"

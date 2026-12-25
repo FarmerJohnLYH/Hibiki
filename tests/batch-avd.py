@@ -113,7 +113,15 @@ for group in ["One","Two"]:
 Path("edited.srt").write_text("modified")
 adb("push","edited.srt","/sdcard/Movies/Two/Voice.srt")
 adb("shell","am","force-stop","app.hibiki")
+if Path("upgrade.apk").is_file():
+    assert "versionCode=12 " in adb("shell","dumpsys","package","app.hibiki")
+    assert "Success" in subprocess.check_output(["adb","install","-r","upgrade.apk"],timeout=120,text=True)
+    assert "versionCode=13 " in adb("shell","dumpsys","package","app.hibiki")
+    assert adb("shell","settings","get","global","airplane_mode_on")=="1"
+    print("Same signature in-place upgrade verified")
 adb("shell","am","start","-W","-n","app.hibiki/.MainActivity")
+visible("选择视频")
+visible("英语音轨")
 batch(False)
 visible("跳过 2",True)
 visible("来源未确认")

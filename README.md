@@ -1,8 +1,8 @@
 # 离线视频字幕
 
-[下载 1.1.5 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.5/Hibiki-1.1.5.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.1.6 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.6/Hibiki-1.1.6.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
 
-离线将日语、英语视频转为同名简体中文 SRT。1.1.5 首页选择日语或英语，点「一键下载」。仅此操作会联网，从 GitHub 下载缺少的识别和翻译模型，边接收边校验，自动导入。请保持应用在前台。按文件显示百分比。暂停、断网或重启后点「继续下载」，按已写入字节续传。若服务器不支持范围请求，该文件从头下载。校验失败时删除损坏文件。两个语言共用翻译模型，已有自带翻译模型时跳过 Hy-MT3。完成后可以断网使用，无需登录或联网验证。
+离线将日语、英语视频转为同名简体中文 SRT。1.1.6 首页选择日语或英语，点「一键下载」。仅此操作会联网，从 GitHub 下载缺少的识别和翻译模型，边接收边校验，自动导入。请保持应用在前台。按文件显示百分比。暂停、断网或重启后点「继续下载」，按已写入字节续传。若服务器不支持范围请求，该文件从头下载。校验失败时删除损坏文件。两个语言共用翻译模型，已有自带翻译模型时跳过 Hy-MT3。完成后可以断网使用，无需登录或联网验证。
 
 手动导入可点「离线模型」再点对应文件。ZIP 不要解压。下方使用 1.1.2 发布的相同权重。
 
@@ -12,7 +12,7 @@
 | [ASR-en.zip](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.2/ASR-en.zip) | 英语识别，约 70 MB |
 | [Hy-MT3.gguf](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.2/Hy-MT3.gguf) | 日英共用翻译，约 1.35 GB，可用自带模型替代 |
 
-首次安装可直接安装。旧版签名不同，请先保存字幕和自带模型原件再卸载旧版。卸载会清除导入副本和设置。本版使用独立签名。模型只需导入一次，应用内会保留私有副本。
+从 1.1.6 起固定签名。后续同签名版本直接覆盖安装，不要卸载或清除数据。1.1.1 至 1.1.5 的公开包使用不同的临时证书，不能直接升级。迁移前请导出字幕并保留自带模型原文件。卸载会丢失私有模型、设置、目录授权和来源记录。
 
 ## 多视频与已有字幕
 
@@ -143,7 +143,7 @@ python3 split.py
 bash build.sh
 ```
 
-输出为 out/Hibiki.apk。缺少签名文件时会在工程同级的 .hibiki-signing 创建本地签名，可设置 HIBIKI_SIGNING_DIR。请勿把私钥和口令提交到仓库。不同签名无法直接覆盖安装已有应用。
+正式签名为 app.hibiki，证书 SHA-256 为 `4a289d0cfde777238ed0e7840272bb050ff4c1b7b9b854274f69aed10e5c4ee9`。构建前请将原签名目录放在工程同级 .hibiki-signing 或设置 HIBIKI_SIGNING_DIR。缺失或不匹配时停止构建。请勿上传私钥、口令或签名备份到代码仓库。
 
 ## 回归测试
 
