@@ -79,12 +79,12 @@ def tap(pattern,hold=False,optional=False):
 
 def batch(parallel):
     visible("选择",True)
-    if not any("VoiceA" in (n.get("text") or "") for n in ui().iter("node")):
+    if not any("VoiceA.wav" in (n.get("text") or "") for n in ui().iter("node")):
         tap("Show roots")
         tap("Downloads")
     tap("List view",optional=True)
-    tap("VoiceA.*",True)
-    tap("VoiceB.*")
+    tap("VoiceA[.]wav",True)
+    tap("VoiceB[.]wav")
     tap("Select|Open|Done|Choose")
     visible("共 2 个")
     if parallel:
