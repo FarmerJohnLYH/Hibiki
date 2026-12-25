@@ -1,0 +1,70 @@
+name: Confirm final signed multilingual icon release
+on:
+  push:
+    branches: [verify/icon116]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      APK: baseline.apk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify both signed artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          gh api -H "Accept: application/octet-stream" repos/FarmerJohnLYH/Hibiki/releases/assets/941492757 > out/baseline.apk
+          gh api -H "Accept: application/octet-stream" repos/FarmerJohnLYH/Hibiki/releases/assets/941510269 > upgrade.apk
+          echo "891226d19f7d0d6771b3c6c1439e4d439492e041da24f3cc2a11f994343e012b  out/baseline.apk" | sha256sum -c -
+          echo "ef50b47dfaa1d0a856ee1c386152dc8cf6b5feedfc1a98673872cb1c3cdab15c  upgrade.apk" | sha256sum -c -
+          curl -fsSL https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav -o jfk.wav
+      - name: Start API 35 virtual device
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager "emulator" "platform-tools" "$image" > "$RUNNER_TEMP/avd-download.log"
+          echo no | avdmanager create avd --force -n ui35 -k "$image" -d pixel_6 -p "$RUNNER_TEMP/avd/ui35.avd"
+          printf '\ndisk.dataPartition.size=9G\n' >> "$RUNNER_TEMP/avd/ui35.avd/config.ini"
+          test -s "$RUNNER_TEMP/avd/ui35.avd/config.ini"
+          emulator -list-avds
+          adb start-server
+          dns=$(awk '/^nameserver / && $2 !~ /^127/ {print $2;exit}' /run/systemd/resolve/resolv.conf /etc/resolv.conf || true)
+          echo "Resolver: $dns"
+          emulator -dns-server "${dns:-168.63.129.16}" -avd ui35 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 6144 -cores 2 -partition-size 9216 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 150 adb wait-for-device || { tail -25 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          for i in {1..90}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell df -h /data
+          adb shell getprop ro.product.cpu.abi
+      - name: Install signed APK on Android 15
+        run: |
+          set -euo pipefail
+          adb install --streaming "out/$APK"
+          adb shell pm path app.hibiki
+          adb shell am start -W -n app.hibiki/.MainActivity
+          sleep 2
+      - name: Download, import and generate with radios off
+        run: |
+          adb shell ping -c 1 -W 2 github.com || true
+          adb shell ping -c 1 -W 2 release-assets.githubusercontent.com || true
+          python3 -u tests/batch-avd.py || { adb logcat -d -s Hibiki:I | tail -30; adb logcat -b crash -d | tail -40; exit 1; }
+          adb shell am force-stop app.hibiki
+          adb shell am start -W -n app.hibiki/.MainActivity
+          sleep 2
+          adb exec-out screencap -p | base64 -w3000 | sed 's/^/ICONSHOT /'
+          adb emu kill
