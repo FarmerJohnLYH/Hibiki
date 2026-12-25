@@ -33,10 +33,12 @@ def visible(value,tap=False,n=5):
 def wait_for(label,limit=480):
     end=time.monotonic()+limit
     while time.monotonic()<end:
-        labels=[e.get("text") for e in ui().iter("node") if e.get("text")]
+        try:screen=ui()
+        except Exception:continue
+        labels=[e.get("text") for e in screen.iter("node") if e.get("text")]
         print(labels[:8],flush=True)
         if any(label in t for t in labels):return
-        if '未生成字幕' in labels or any('一键下载' in t for t in labels):break
+        if '未生成字幕' in labels:break
         time.sleep(4)
     raise AssertionError(label)
 
@@ -83,7 +85,7 @@ def batch(parallel):
     tap("List view",optional=True)
     tap("VoiceA.*",True)
     tap("VoiceB.*")
-    tap("Select|Open|Done")
+    tap("Select|Open|Done|Choose")
     visible("共 2 个")
     if parallel:
         visible("并行数量",True)
