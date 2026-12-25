@@ -13,6 +13,7 @@ final class ConfirmationView extends LinearLayout {
     final LinearLayout languageRow;
     final ImageButton settings;
     final Button generate;
+    final TextView parallel;
 
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private <T extends View> T place(LinearLayout parent,T view,int w,int h,int top,float weight){
@@ -93,12 +94,23 @@ final class ConfirmationView extends LinearLayout {
             .setMessage(file.getText()+"\n\n"+output.getText()).setPositiveButton("关闭",null).show();
         details.setOnClickListener(reveal);row.setOnClickListener(reveal);
 
+        parallel=text(this,"",16,GREEN,10,false);
+        parallel.setMinHeight(dp(52));parallel.setGravity(Gravity.CENTER_VERTICAL);
+        touch(parallel,v->a.chooseLanes());
         place(this,new Space(a),MATCH,0,20,1);
         TextView hint=text(this,"离线翻译为简体中文",15,MUTED,16,false);
         ((LayoutParams)hint.getLayoutParams()).gravity=Gravity.CENTER_HORIZONTAL;
         generate=place(this,a.action(true),MATCH,WRAP,20,0);
         generate.setText("生成字幕");
         generate.setOnClickListener(v->a.confirm());
+    }
+    void batch(int count,int lanes){
+        parallel.setVisibility(VISIBLE);
+        generate.setText(count>1?"选择保存文件夹并开始":"生成字幕");
+        if(count<2){parallel.setText("检查文件夹中的同名字幕  ›");return;}
+        duration.setText("共 "+count+" 个 · 以上为首个");
+        output.setText("每个视频同名 SRT");
+        parallel.setText("并行数量    "+(lanes==1?"逐个处理":"同时 "+lanes+" 个")+"   ›");
     }
     static String time(long ms){
         if(ms<=0)return "时长未知";

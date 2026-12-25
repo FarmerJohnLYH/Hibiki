@@ -24,6 +24,19 @@ public final class MainActivity extends Activity {
     private LinearLayout outer;
     ConfirmationView review;
     Uri selected;
+    static final int OUTPUT=8;
+    java.util.ArrayList<Uri> batch;
+    int lanes=1;
+    void chooseLanes(){
+        if(busy())return;
+        if(batch==null){if(display!=null)pick(OUTPUT);return;}
+        int count=Math.min(3,batch.size());
+        String[] items={"逐个处理","同时 2 个","同时 3 个"};
+        new AlertDialog.Builder(this).setTitle("并行数量 · 越多越占内存")
+            .setSingleChoiceItems(java.util.Arrays.copyOf(items,count),lanes-1,(d,i)->{
+                d.dismiss();lanes=i+1;refresh();
+            }).show();
+    }
     private String display;
     private long duration;
     private int revision;
@@ -111,8 +124,9 @@ public final class MainActivity extends Activity {
         if(state==null)receive(getIntent());
         else{
             Uri saved=state.getParcelable("selected");
+            batch=state.getParcelableArrayList("batch");lanes=state.getInt("lanes",1);
             if(valid(saved)&&Job.state!=Job.READY&&Job.state!=Job.RUN&&Job.state!=Job.WRITING)
-                select(saved,state.getString("display"),state.getLong("length"));
+                select(saved,state.getString("display"),state.getLong("length"),batch,lanes);
         }
     }
     void say(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
@@ -153,6 +167,7 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(state);
         if(selected!=null){
             state.putParcelable("selected",selected);
+            state.putParcelableArrayList("batch",batch);state.putInt("lanes",lanes);
             state.putString("display",display);
             state.putLong("length",duration);
         }
@@ -161,15 +176,16 @@ public final class MainActivity extends Activity {
         revision++;
         if(lookup!=null)lookup.cancel(true);
         if(timeout!=null)main.removeCallbacks(timeout);
-        lookup=null;timeout=null;selected=null;display=null;duration=0;
+        lookup=null;timeout=null;batch=null;lanes=1;selected=null;display=null;duration=0;
         last=-1;
     }
     @Override protected void onDestroy(){
         clearSelection();
         super.onDestroy();
     }
-    private void select(Uri uri,String known,long ms){
-        clearSelection();
+    private void select(Uri uri,String known,long ms){select(uri,known,ms,null,1);}
+    private void select(Uri uri,String known,long ms,java.util.ArrayList<Uri> files,int parallel){
+        clearSelection();batch=files;lanes=parallel;
         selected=uri;display=known;duration=ms;
         if(review==null){
             review=new ConfirmationView(this);
@@ -215,33 +231,44 @@ public final class MainActivity extends Activity {
         if(!HaasFiles.pack(english?1:0).ready(this)||(!Models.active(this)&&!HaasFiles.pack(2).ready(this))){
             say("请下载或手动导入所需模型。");options();return;
         }
+        if(batch!=null){pick(OUTPUT);return;}
+        launch(null);
+    }
+    private void launch(Uri folder){
         Uri u=selected;
+        Intent request=new Intent(this,Job.class).putExtra(Job.ENGLISH,english);
+        if(batch!=null){
+            ClipData clips=ClipData.newRawUri("video",u);
+            for(int n=1;n<batch.size();n++)clips.addItem(new ClipData.Item(batch.get(n)));
+            request.setClipData(clips);
+            request.putExtra("folder",folder).putExtra("lanes",lanes);
+        }
         String source=display;
         long length=duration;
         clearSelection();
         Job.reset();Job.cancelled=false;Job.file=u;Job.msg="准备音轨";Job.state=Job.RUN;
         try{
-            if(startForegroundService(new Intent(this,Job.class).putExtra(Job.ENGLISH,english)
+            if(startForegroundService(request
                     .putExtra(Job.SOURCE_NAME,source).putExtra(Job.DURATION,length).setData(u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))==null)
                 throw new IllegalStateException();
         }catch(Exception e){Job.msg="请回到应用内重新选择视频。";Job.state=Job.ERROR;}
         refresh();
     }
     void pick(int kind){
-        if(busy()||((kind==OPEN||kind>=MODEL)&&Job.state==Job.READY))return;
+        if(busy()||((kind==OPEN||(kind>=MODEL&&kind<OUTPUT))&&Job.state==Job.READY))return;
         Intent i;
-        if(kind>=MODEL)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        if((kind>=MODEL&&kind<OUTPUT))i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        else if(kind==OPEN)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        else if(kind==OPEN)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"video/*","audio/*","application/ogg","application/x-matroska"});
-        else if(kind==TREE)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        else if(kind==TREE||kind==OUTPUT)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
                           Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
         else i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/x-subrip").putExtra(Intent.EXTRA_TITLE,Job.name);
         try{
-            if(kind==TREE||kind==SAVE){
-                Uri hint=FilesIO.suggested(Job.file);
+            if(kind==TREE||kind==SAVE||kind==OUTPUT){
+                Uri hint=FilesIO.suggested(kind==OUTPUT?selected:Job.file);
                 if(hint!=null)i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,hint);
             }
             startActivityForResult(i,kind);
@@ -250,10 +277,46 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int kind,int result,Intent data){
         super.onActivityResult(kind,result,data);
         if(result!=RESULT_OK||data==null||busy())return;
+        if(kind==OPEN&&data.getClipData()!=null){
+            if(Job.state==Job.READY)return;
+            ClipData clips=data.getClipData();
+            java.util.LinkedHashSet<Uri> files=new java.util.LinkedHashSet<>();
+            for(int n=0;n<clips.getItemCount();n++){
+                Uri item=clips.getItemAt(n).getUri();
+                if(!valid(item)){say("请选择可读取的视频。");return;}
+                files.add(item);
+            }
+            if(files.size()>100){say("每批最多 100 个文件。");return;}
+            if(!files.isEmpty()){
+                select(files.iterator().next(),null,0,files.size()>1?new java.util.ArrayList<>(files):null,1);
+                return;
+            }
+        }
         Uri u=data.getData();
         if(!valid(u)){say("请选择本地文件或文件夹。");return;}
-        if((kind==OPEN||kind>=MODEL)&&Job.state==Job.READY)return;
-        if(kind>=MODEL){Models.start(this,u,english,kind-5);last=-1;refresh();return;}
+        if((kind==OPEN||(kind>=MODEL&&kind<OUTPUT))&&Job.state==Job.READY)return;
+        if((kind>=MODEL&&kind<OUTPUT)){Models.start(this,u,english,kind-5);last=-1;refresh();return;}
+        if(kind==OUTPUT){
+            if(selected==null||Job.state==Job.READY||!DocumentsContract.isTreeUri(u))return;
+            if(batch!=null){launch(u);return;}
+            final int generation=revision;
+            String filename=FilesIO.subtitleName(display==null?"":display);
+            Uri video=selected;
+            metadata.execute(()->{
+                String result;
+                try{
+                    String found=Origins.existing(this,u,filename);
+                    result=found==null?"未找到同名字幕。":"已有同名字幕。\n"+found;
+                    if(FilesIO.sameParent(video,u))FilesIO.remember(this,u);
+                }catch(Exception e){result="无法检查该文件夹。";}
+                String label=result;
+                main.post(()->{
+                    if(generation==revision&&started&&!isFinishing())
+                        new AlertDialog.Builder(this).setTitle(filename).setMessage(label).setPositiveButton("关闭",null).show();
+                });
+            });
+            return;
+        }
         if(kind==OPEN){select(u,null,0);return;}
         if(selected!=null)return;
         if((kind!=TREE&&kind!=SAVE)||Job.body.isEmpty()){say("字幕已过期，请重新选择视频。");return;}
@@ -263,6 +326,8 @@ public final class MainActivity extends Activity {
             int next=previous;String msg;
             try{
                 if(kind==TREE){
+                    String existing=Origins.existing(app,u,Job.name);
+                    if(existing!=null){Job.msg="同名字幕已存在 · "+existing;Job.state=Job.READY;return;}
                     FilesIO.saveIn(app,u,Job.name,Job.body);
                     boolean same=FilesIO.sameParent(Job.file,u);
                     if(same)FilesIO.remember(app,u);
@@ -298,6 +363,7 @@ public final class MainActivity extends Activity {
         if(!Models.notice.isEmpty()){say(Models.notice);Models.notice="";last=-1;}
         if(checking){
             review.render(display,duration,english);
+            review.batch(batch==null?0:batch.size(),lanes);
             if(Job.worker!=null)main.postDelayed(tick,300);
             return;
         }
@@ -310,18 +376,27 @@ public final class MainActivity extends Activity {
             title.setText(running?"生成字幕中":ready?"字幕已生成":saved?"字幕已保存":writing?"正在保存":s==Job.ERROR?"未生成字幕":getString(R.string.app_name));
             bar.setVisibility(running?View.VISIBLE:View.GONE);
             primary.setVisibility(writing?View.GONE:View.VISIBLE);
-            secondary.setVisibility(ready||saved?View.VISIBLE:View.GONE);
+            secondary.setVisibility(ready||(saved&&!Job.body.isEmpty())?View.VISIBLE:View.GONE);
             secondary.setText(ready?"另存为":"另存一份");
             long bytes=s==Job.IDLE?ModelDownload.needed(this,english):0;
-            primary.setText(bytes>0?ModelDownload.button(this,english,bytes):ready?"选择保存文件夹":running?"取消":s==Job.IDLE?"选择视频":"选择其他视频");
+            primary.setText(bytes>0?ModelDownload.button(this,english,bytes):ready?"选择保存文件夹":running?"取消":s==Job.IDLE?"选择视频（可多选）":"选择其他视频");
             primary.setEnabled(true);
         }
+        if(Job.summary!=null&&saved){
+            title.setText(Job.body.isEmpty()&&Job.msg.startsWith("同名")?"已有字幕":"队列结束");
+            description.setText(Job.name);description.setClickable(true);
+            description.setContentDescription("查看处理结果");
+            description.setOnClickListener(v->{if(Job.summary!=null)new AlertDialog.Builder(this).setTitle("处理结果").setMessage(Job.summary).setPositiveButton("关闭",null).show();});
+            secondary.setVisibility(View.GONE);hint.setText(Job.msg+" · 点上方查看明细");hint.setVisibility(View.VISIBLE);
+            return;
+        }
+        description.setOnClickListener(v->chooseLanguage());
         String name=Job.name;
         boolean selectable=s==Job.IDLE||s==Job.ERROR||saved;
         description.setClickable(selectable);
         description.setTextColor(selectable?GREEN:MUTED);
         String language=english?"英语":"日语";
-        String text=selectable?language+"音轨 ▾   →   中文字幕":name;
+        String text=running&&Job.batchTitle!=null?Job.batchTitle:selectable?language+"音轨 ▾   →   中文字幕":name;
         description.setContentDescription(selectable?"切换音轨语言，当前"+language:null);
         if(!TextUtils.equals(description.getText(),text))description.setText(text);
         String info=s==Job.IDLE?(ModelDownload.needed(this,english)>0?"仅下载模型时联网 · 建议使用 Wi-Fi":"全程离线  ·  生成同名 SRT 文件"):s==Job.ERROR?Job.msg:saved?name+" · "+Job.msg:Job.msg;
