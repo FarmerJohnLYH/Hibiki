@@ -1,0 +1,109 @@
+name: Parallel subtitle queue and provenance
+on:
+  push:
+    branches: [release/queue114]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      APK: Hibiki-1.1.4.apk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f9ec9e799dff13345ab5ced446db9e94d02d1077
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: temurin
+      - name: Build and verify split package
+        run: |
+          set -euo pipefail
+          export ANDROID_SDK_ROOT="$ANDROID_HOME" R8_JAR="$RUNNER_TEMP/r8.jar" HIBIKI_SIGNING_DIR="$RUNNER_TEMP/key"
+          trap 'rm -rf "$HIBIKI_SIGNING_DIR"' EXIT
+          curl -fsSL https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.13.25/r8-8.13.25.jar -o "$R8_JAR"
+          echo "0d4f2f68c4fcbc9434eff122f41feb6fb1d98efd2faa530cec1abacab1cea03d  $R8_JAR" | sha256sum -c -
+          curl -fsSL https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.1/Hibiki-1.1.1.apk -o old.apk
+          echo '5b5d69bf97d02706bc381794bdbabb5b3db7f2df741e0cac576d5cf4f36c3ec0  old.apk' | sha256sum -c -
+          python3 prepare.py old.apk
+          sha256sum -c inputs.sha256
+          rm old.apk
+          curl -fsSL https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav -o jfk.wav
+          bash build.sh
+          mv out/Hibiki.apk "out/$APK"
+          test $(stat -c%s "out/$APK") -lt 100000000
+          unzip -Z1 "out/$APK" > entries
+          ! grep -E '^assets/(asr|english|mt)/' entries || exit 1
+          bash tests/run.sh
+          unzip -p libs/ort.aar classes.jar > out/ort.jar
+          cp="$ANDROID_HOME/platforms/android-35/android.jar:out/ort.jar:libs/*:out/check"
+          javac -cp "$cp" -d out/check src/app/hibiki/{Haas*,Asr}.java tests/PackTest.java
+          cd out
+          sha256sum "$APK" | tee SHA256SUMS.txt
+      - name: Start API 35 virtual device
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager "emulator" "platform-tools" "$image" > "$RUNNER_TEMP/avd-download.log"
+          echo no | avdmanager create avd --force -n ui35 -k "$image" -d pixel_6 -p "$RUNNER_TEMP/avd/ui35.avd"
+          printf '\ndisk.dataPartition.size=9G\n' >> "$RUNNER_TEMP/avd/ui35.avd/config.ini"
+          test -s "$RUNNER_TEMP/avd/ui35.avd/config.ini"
+          emulator -list-avds
+          adb start-server
+          dns=$(awk '/^nameserver / && $2 !~ /^127/ {print $2;exit}' /run/systemd/resolve/resolv.conf /etc/resolv.conf || true)
+          echo "Resolver: $dns"
+          emulator -dns-server "${dns:-168.63.129.16}" -avd ui35 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 6144 -cores 2 -partition-size 9216 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 150 adb wait-for-device || { tail -25 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          for i in {1..90}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell df -h /data
+          adb shell getprop ro.product.cpu.abi
+      - name: Install signed APK on Android 15
+        run: |
+          set -euo pipefail
+          adb install --streaming "out/$APK"
+          adb shell pm path app.hibiki
+          adb shell am start -W -n app.hibiki/.MainActivity
+          sleep 2
+      - name: Download, import and generate with radios off
+        run: |
+          adb shell ping -c 1 -W 2 github.com || true
+          adb shell ping -c 1 -W 2 release-assets.githubusercontent.com || true
+          python3 -u tests/batch-avd.py || { adb logcat -d -s Hibiki:I | tail -30; adb logcat -b crash -d | tail -40; exit 1; }
+          adb emu kill
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: verified-build
+          path: out/Hibiki-1.1.4.apk
+          retention-days: 2
+      - name: Publish verified APK and packs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd out
+          ep="repos/$GITHUB_REPOSITORY/releases"
+          rid=$(gh api -X POST "$ep" -f tag_name=v1.1.4 -f target_commitish=f9ec9e799dff13345ab5ced446db9e94d02d1077 -f name='离线视频字幕 1.1.4 · 批量生成字幕' -F draft=true -f body='支持多选、逐个或同时处理 2 至 3 个文件。批量选一次输出目录，已有同名字幕跳过，按内容摘要匹配本机模型记录。手动导入使用 [1.1.2 模型包](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)。签名不同，已装旧版请先备份字幕及模型原文件再卸载。' --jq .id)
+          echo "Draft $rid"
+          for fn in "$APK" SHA256SUMS.txt; do
+            mime=application/octet-stream
+            if [[ $fn == "$APK" ]]; then mime=application/vnd.android.package-archive; fi
+            curl -fsS --http1.1 -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: $mime" -H 'Expect:' --upload-file "$fn" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$rid/assets?name=$fn" -o "$RUNNER_TEMP/r"
+            jq '{name,size,digest}' "$RUNNER_TEMP/r"
+            test "$(jq -r .digest "$RUNNER_TEMP/r")" = "sha256:$(sha256sum "$fn"|cut -d ' ' -f1)"
+          done
+          gh api -X PATCH "$ep/$rid" -F draft=false -f make_latest=true --jq .html_url
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.1.4/$APK" | cmp - "$APK"
