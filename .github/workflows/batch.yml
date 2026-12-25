@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f9ec9e799dff13345ab5ced446db9e94d02d1077
+          ref: 881377344dd51ca04c81ad6b4ab2211a8afb0dc3
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -96,7 +96,7 @@ jobs:
           set -euo pipefail
           cd out
           ep="repos/$GITHUB_REPOSITORY/releases"
-          rid=$(gh api -X POST "$ep" -f tag_name=v1.1.4 -f target_commitish=f9ec9e799dff13345ab5ced446db9e94d02d1077 -f name='离线视频字幕 1.1.4 · 批量生成字幕' -F draft=true -f body='支持多选、逐个或同时处理 2 至 3 个文件。批量选一次输出目录，已有同名字幕跳过，按内容摘要匹配本机模型记录。手动导入使用 [1.1.2 模型包](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)。签名不同，已装旧版请先备份字幕及模型原文件再卸载。' --jq .id)
+          rid=$(gh api -X POST "$ep" -f tag_name=v1.1.4 -f target_commitish=881377344dd51ca04c81ad6b4ab2211a8afb0dc3 -f name='离线视频字幕 1.1.4 · 批量生成字幕' -F draft=true -f body='支持多选、逐个或同时处理 2 至 3 个文件。批量选一次输出目录，已有同名字幕跳过，按内容摘要匹配本机模型记录。手动导入使用 [1.1.2 模型包](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)。签名不同，已装旧版请先备份字幕及模型原文件再卸载。' --jq .id)
           echo "Draft $rid"
           for fn in "$APK" SHA256SUMS.txt; do
             mime=application/octet-stream
