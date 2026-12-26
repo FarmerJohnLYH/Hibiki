@@ -1,8 +1,10 @@
 # 离线视频字幕
 
-[下载 1.1.7 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.7/Hibiki-1.1.7.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.1.8 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.8/Hibiki-1.1.8.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
 
-点首页任务选择日语或英语。仅下载对应识别模型即可生成原文 SRT。仅下载翻译模型或导入兼容 GGUF 即可翻译标准 UTF-8 SRT，另存为 .zh.srt，保留原文件和时间轴。视频直译中文需要对应识别模型和一个翻译模型。点「离线模型」可逐个下载或手动导入。
+选视频，点「开始翻译」。默认逐个读取音轨语言标签，缺失时参考已安装模型和文件标题。日英混合标题可能误判，可点任务语言手动调整。Android 10 及以上优先写入已授权的源目录，无法定位或没有授权时自动保存到 Download/Hibiki。可在首页一次授权常用视频目录。Android 8、9 保留系统目录选择。
+
+仅下载对应识别模型即可生成原文 SRT。仅下载翻译模型或导入兼容 GGUF 即可翻译标准 UTF-8 SRT，另存为 .zh.srt，保留原文件和时间轴。视频直译中文需要对应识别模型和一个翻译模型。点「离线模型」可逐个下载或手动导入。
 
 下载和生成使用前台服务，允许通知后可查看后台进度。下载显示 MB/s，识别和翻译分阶段显示视频时长相对耗时的倍速，首个片段完成后更新。仅下载模型时联网。暂停、断网、强制停止或系统限制后可点继续下载，服务器不支持 Range 时从头下载。强制停止会中断正在处理的视频。
 

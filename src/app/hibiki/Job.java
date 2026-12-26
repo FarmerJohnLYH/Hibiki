@@ -26,7 +26,7 @@ public final class Job extends Service {
     private static final String CHANNEL="subtitles";
     static final String ENGLISH="app.hibiki.EXTRA_ENGLISH";
     static final String SOURCE_NAME="app.hibiki.EXTRA_SOURCE_NAME", DURATION="app.hibiki.EXTRA_DURATION";
-    private boolean english,original,srtInput;
+    private boolean english,original,srtInput,automatic;
     private Uri singleFolder;
     private long lastNotify;
     private volatile boolean timedOut;
@@ -64,6 +64,7 @@ public final class Job extends Service {
             lock=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Hibiki:Process");
             lock.acquire(6*3600000L);
             externalId=null;
+            automatic=i.getBooleanExtra("auto",false);
             original=i.getBooleanExtra("original",false);srtInput=i.getBooleanExtra("srt",false);
             english=i.getBooleanExtra(ENGLISH,false);
             final Uri u=i.getData();
@@ -105,7 +106,7 @@ public final class Job extends Service {
         long t=Math.max(ms,0)/1000;
         return String.format(Locale.ROOT,"%02d:%02d",t/60,t%60);
     }
-    private List<Cue> recognize(Uri u,long duration)throws Exception{
+    private List<Cue> recognize(Uri u,long duration,boolean english)throws Exception{
         long began=SystemClock.elapsedRealtime();
         final ArrayList<Cue> all=new ArrayList<>();
         class Chunks implements AudioDecoder.Sink {
@@ -154,7 +155,7 @@ public final class Job extends Service {
         }
         return english?all:Phrases.join(all);
     }
-    private List<Cue> translate(List<Cue> jp,boolean external)throws Exception{
+    private List<Cue> translate(List<Cue> jp,boolean external,boolean english)throws Exception{
             File weights=Models.current(this);
             report("正在加载翻译模型",55);
             List<Cue> zh=new ArrayList<>();
@@ -185,10 +186,11 @@ public final class Job extends Service {
         Result(String text,String note){this.text=text;this.note=note;}
     }
     private Result generate(Uri u,long duration)throws Exception{
+            boolean english=automatic?AutoLanguage.english(this,u,this.english):this.english;
             long startedAt=SystemClock.elapsedRealtime();
             if(!srtInput&&duration<=0)duration=FilesIO.duration(this,u);
             report("正在读取音轨",-1);
-            List<Cue> jp=srtInput?SrtInput.read(getContentResolver().openInputStream(u)):recognize(u,duration);
+            List<Cue> jp=srtInput?SrtInput.read(getContentResolver().openInputStream(u)):recognize(u,duration,english);
             check();
             if(jp.isEmpty())throw new IOException("没有识别到对白，请检查所选语言和音轨。");
             List<Cue> zh;
@@ -198,21 +200,21 @@ public final class Job extends Service {
                 try{synchronized(externalLock){
                     check();
                     if(externalId==null)externalId=Origins.external(this);
-                    zh=translate(jp,true);
+                    zh=translate(jp,true,english);
                 }}
                 catch(Exception|LinkageError e){
                     check();
                     if(!HaasFiles.pack(2).ready(this))throw new IOException("自带模型不可用，请导入 Hy-MT3 后重试。");
                     fallback=true;
                     report("导入的模型不可用，正在用Hy-MT3重译",55);
-                    zh=translate(jp,false);
+                    zh=translate(jp,false,english);
                 }
-            }else zh=translate(jp,false);
+            }else zh=translate(jp,false,english);
             report("整理时间轴",99);
             String text=srtInput?SrtInput.write(zh):Subtitles.srt(zh);
             if(text.trim().isEmpty())throw new IOException("没有生成有效字幕。");
             check();
-            String finalMsg="";
+            String finalMsg=automatic?(english?"英语 · ":"日语 · "):"";
             int unresolved=0;
             String marker=english?"[英]":"[日]";
             for(Cue c:zh)if(c.text.contains(marker+" "))unresolved++;
@@ -245,7 +247,12 @@ public final class Job extends Service {
                 outputs[k]=display.isEmpty()?"字幕-"+(k+1)+".srt":FilesIO.subtitleName(display);
                 if(srtInput)outputs[k]=SrtInput.output(outputs[k]);
                 Uri target=folders.get(k);
-                if(!reserved.add(target.getAuthority()+"\u0001"+FilesIO.directoryId(target)+"\u0001"+outputs[k]))lines[k]="跳过 · 队列内重名";
+                if(Uri.EMPTY.equals(target)){
+                    Uri known=FilesIO.authorized(this,clips.getItemAt(k).getUri());
+                    if(known!=null){target=known;folders.set(k,target);}
+                }
+                String key=Uri.EMPTY.equals(target)?Downloads.DIR:target.getAuthority()+"|"+FilesIO.directoryId(target);
+                if(!reserved.add(key+"|"+outputs[k]))lines[k]="跳过 · 队列内重名";
             }
             Runnable consume=()->{
                 while(!cancelled){
@@ -263,7 +270,7 @@ public final class Job extends Service {
                         synchronized(saveLock){
                             check();FilesIO.saveIn(this,tree,outputs[k],r.text);
                         }
-                        lines[k]=r.note+"已保存";saved.incrementAndGet();
+                        lines[k]=r.note+"已保存 · "+(Uri.EMPTY.equals(tree)?Downloads.DIR:"源目录");saved.incrementAndGet();
                     }catch(FilesIO.Exists e){lines[k]="已存在 · 未覆盖";skipped.incrementAndGet();}
                     catch(InterruptedException e){return;}
                     catch(OutOfMemoryError e){lines[k]="内存不足，请减少并行数";cancel();return;}
@@ -300,6 +307,7 @@ public final class Job extends Service {
             check();file=u;name=display==null?FilesIO.name(this,u):FilesIO.subtitleName(display);
             if(srtInput)name=SrtInput.output(name);
             Uri known=singleFolder!=null?singleFolder:FilesIO.authorized(this,u);
+            if(known==null&&Build.VERSION.SDK_INT>=29)known=Uri.EMPTY;
             if(known!=null){
                 try{
                     String found=Origins.existing(this,known,name);
@@ -314,11 +322,11 @@ public final class Job extends Service {
             Draft.keep(this,name,text);
             finish=READY;finalMsg="请选择字幕保存位置";
             try{
-                Uri tree=singleFolder!=null?singleFolder:FilesIO.authorized(this,u);
+                Uri tree=known;
                 if(tree!=null){
                     FilesIO.saveIn(this,tree,name,text);
                     Draft.discard(this);
-                    finish=SAVED;finalMsg="已保存字幕";
+                    finish=SAVED;finalMsg=Uri.EMPTY.equals(tree)?"已存至 "+Downloads.DIR:"已保存到源目录";
                 }
             }catch(FilesIO.Exists e){finalMsg="已有同名字幕，请另存一份。";}
             catch(Exception e){finalMsg="请重新选择可写的保存位置。";}

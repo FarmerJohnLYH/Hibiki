@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
     private LinearLayout outer;
     ConfirmationView review;
     Uri selected;
-    static final int OUTPUT=8,ADD=9,GRANT=10;
+    static final int OUTPUT=8,ADD=9,GRANT=10,AUTHORIZE=12;
     private java.util.ArrayList<Uri> targets;
     private String[] parents;
     private boolean planning;
@@ -120,7 +120,7 @@ public final class MainActivity extends Activity {
     boolean hasTranslation(){return !ModelDownload.missing(this,2);}
     boolean original(){return mode==1||(mode==0&&!hasTranslation());}
     int needed(){
-        if(mode!=2&&ModelDownload.missing(this,english?1:0))return english?1:0;
+        if(mode!=2&&ModelDownload.missing(this,english?1:0)&&(mode!=0||ModelDownload.missing(this,english?0:1)))return english?1:0;
         return mode>=2&&!hasTranslation()?2:-1;
     }
     void notifications(){
@@ -132,12 +132,13 @@ public final class MainActivity extends Activity {
     }
     void chooseLanguage(){
         if(busy()||Job.state==Job.READY)return;
-        String[] choices={"日语视频 → 日语原文","英语视频 → 英语原文","日语视频 → 中文字幕","英语视频 → 中文字幕","日语 SRT → 中文","英语 SRT → 中文"};
+        String[] choices={"自动识别 · 日语 / 英语","日语视频 → 日语原文","英语视频 → 英语原文","日语视频 → 中文字幕","英语视频 → 中文字幕","日语 SRT → 中文","英语 SRT → 中文"};
         new AlertDialog.Builder(this).setTitle("选择任务")
-            .setSingleChoiceItems(choices,(mode==2?4:original()?0:2)+(english?1:0),(dialog,which)->{
+            .setSingleChoiceItems(choices,mode==0?0:(mode==2?5:original()?1:3)+(english?1:0),(dialog,which)->{
                 dialog.dismiss();
                 if(busy()||Job.state==Job.READY)return;
-                int next=which<2?1:which<4?3:2;
+                which--;
+                int next=which<0?0:which<2?1:which<4?3:2;
                 if((next==2)!=(mode==2))clearSelection();
                 mode=next;
                 english=which%2==1;
@@ -208,7 +209,7 @@ public final class MainActivity extends Activity {
                 case Job.IDLE:case Job.SAVED:case Job.ERROR:pick(OPEN);break;
             }
         });
-        secondary.setOnClickListener(v->{if(Job.state==Job.READY||Job.state==Job.SAVED)pick(SAVE);});
+        secondary.setOnClickListener(v->{if(Job.state==Job.IDLE)pick(AUTHORIZE);else if(Job.state==Job.READY||Job.state==Job.SAVED)pick(SAVE);});
         setContentView(scroll);
         Draft.restore(this);
         if(state==null)receive(getIntent());
@@ -336,11 +337,16 @@ public final class MainActivity extends Activity {
         if(needed()>=0){
             say("请下载或手动导入所需模型。");options();return;
         }
-        plan();
+        if(Build.VERSION.SDK_INT>=29){
+            targets=new java.util.ArrayList<>();
+            if(batch!=null)for(Uri ignored:batch)targets.add(Uri.EMPTY);
+            if(batch==null)targets=null;
+            launch();
+        }else plan();
     }
     private void launch(){
         Uri u=selected;
-        Intent request=new Intent(this,Job.class).putExtra(Job.ENGLISH,english).putExtra("original",original()).putExtra("srt",mode==2);
+        Intent request=new Intent(this,Job.class).putExtra("auto",mode==0).putExtra(Job.ENGLISH,english).putExtra("original",original()).putExtra("srt",mode==2);
         if(batch!=null){
             ClipData clips=ClipData.newRawUri("video",u);
             for(int n=1;n<batch.size();n++)clips.addItem(new ClipData.Item(batch.get(n)));
@@ -367,7 +373,7 @@ public final class MainActivity extends Activity {
                 .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         else if(kind==OPEN||kind==ADD)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,mode==2?new String[]{"*/*"}:new String[]{"video/*","audio/*","application/ogg","application/x-matroska"});
-        else if(kind==TREE||kind==OUTPUT||kind==GRANT)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        else if(kind==TREE||kind==OUTPUT||kind==GRANT||kind==AUTHORIZE)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
                           Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
         else i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -411,6 +417,16 @@ public final class MainActivity extends Activity {
         if(!valid(u)){say("请选择本地文件或文件夹。");return;}
         if((kind==OPEN||(kind>=MODEL&&kind<OUTPUT))&&Job.state==Job.READY)return;
         if((kind>=MODEL&&kind<OUTPUT)){Models.start(this,u,english,kind-5);last=-1;refresh();return;}
+        if(kind==AUTHORIZE){
+            if(DocumentsContract.isTreeUri(u)){
+                FilesIO.remember(this,u);
+                boolean ok=false;
+                for(UriPermission permission:getContentResolver().getPersistedUriPermissions())
+                    if(permission.getUri().equals(u)&&permission.isReadPermission()&&permission.isWritePermission())ok=true;
+                say(ok?"已授权，后续优先同目录保存":"未获得持久读写权限");
+            }
+            return;
+        }
         if(kind==GRANT){if(DocumentsContract.isTreeUri(u))granted(u);return;}
         if(kind==OUTPUT){
             if(selected==null||Job.state==Job.READY||!DocumentsContract.isTreeUri(u))return;
@@ -483,9 +499,14 @@ public final class MainActivity extends Activity {
         if(!Models.notice.isEmpty()){say(Models.notice);Models.notice="";last=-1;}
         if(checking){
             review.render(display,duration,english);
-            review.hint.setText(original()?"原文字幕 · 优先保存在视频旁":mode==2?"中文字幕 · 保留原始 SRT":"简体中文 · 优先保存在视频旁");
+            if(mode==0){
+                review.language.setText("自动识别");
+                review.languageRow.setContentDescription("自动识别日语或英语，可手动调整");
+            }
+            review.hint.setText("优先同目录 · 无权限存至下载/Hibiki");
             if(mode==2&&display!=null)review.output.setText(SrtInput.output(FilesIO.subtitleName(display)));
             review.batch(batch==null?0:batch.size(),lanes);
+            review.generate.setText(original()?"开始识别":"开始翻译");
             if(Job.worker!=null)main.postDelayed(tick,300);
             return;
         }
@@ -498,8 +519,8 @@ public final class MainActivity extends Activity {
             title.setText(running?"生成字幕中":ready?"字幕已生成":saved?"字幕已保存":writing?"正在保存":s==Job.ERROR?"未生成字幕":getString(R.string.app_name));
             bar.setVisibility(running?View.VISIBLE:View.GONE);
             primary.setVisibility(writing?View.GONE:View.VISIBLE);
-            secondary.setVisibility(ready||(saved&&!Job.body.isEmpty())?View.VISIBLE:View.GONE);
-            secondary.setText(ready?"另存为":"另存一份");
+            secondary.setVisibility(s==Job.IDLE||ready||(saved&&!Job.body.isEmpty())?View.VISIBLE:View.GONE);
+            secondary.setText(s==Job.IDLE?"授权视频目录（可选）":ready?"另存为":"另存一份");
             int index=s==Job.IDLE||saved||s==Job.ERROR?needed():-1;
             primary.setText(index>=0?ModelDownload.button(this,index):ready?"选择保存文件夹":running?"取消":mode==2?"选择 SRT（可多选）":s==Job.IDLE?"选择视频（可多选）":"选择其他视频");
             primary.setEnabled(true);
@@ -517,7 +538,7 @@ public final class MainActivity extends Activity {
         boolean selectable=s==Job.IDLE||s==Job.ERROR||saved;
         description.setClickable(selectable);
         description.setTextColor(selectable?GREEN:MUTED);
-        String language=english?"英语":"日语";
+        String language=mode==0?"自动识别 · 日英":english?"英语":"日语";
         String text=running&&Job.batchTitle!=null?Job.batchTitle:selectable?language+(mode==2?" SRT":"视频")+" ▾ → "+(original()?"原文字幕":"中文字幕"):name;
         description.setContentDescription(selectable?"切换音轨语言，当前"+language:null);
         if(!TextUtils.equals(description.getText(),text))description.setText(text);

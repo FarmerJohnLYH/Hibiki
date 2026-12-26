@@ -67,6 +67,15 @@ final class FilesIO {
         if(STORAGE.equals(u.getAuthority()))return parent(u);
         if(android.os.Build.VERSION.SDK_INT<29)return null;
         String authority=u.getAuthority();
+        if("com.android.providers.media.documents".equals(authority)||"com.android.providers.downloads.documents".equals(authority)){
+            try{
+                Uri media=MediaStore.getMediaUri(c,u);
+                if(media!=null&&"media".equals(media.getAuthority())){
+                    String dir=location(c,media);
+                    if(dir!=null)return dir;
+                }
+            }catch(Exception ignored){}
+        }
         if(!"media".equals(authority)&&!"com.android.providers.media.documents".equals(authority)
                 &&!"com.android.providers.downloads.documents".equals(authority))return null;
         try(Cursor cur=c.getContentResolver().query(u,new String[]{"relative_path","volume_name"},null,null,null)){
@@ -87,9 +96,21 @@ final class FilesIO {
         return DocumentsContract.buildDocumentUriUsingTree(grant,id);
     }
     static Uri authorized(Context c,Uri file){
+        String id=location(c,file);
+        if(id==null){
+            // Resolve the descriptor already granted by the picker, never open a raw path.
+            try(android.os.ParcelFileDescriptor fd=c.getContentResolver().openFileDescriptor(file,"r")){
+                String path=android.system.Os.readlink("/proc/self/fd/"+fd.getFd());
+                String root=android.os.Environment.getExternalStorageDirectory().getAbsolutePath()+"/";
+                int end=path.lastIndexOf('/');
+                if(path.startsWith(root)&&end>root.length())id="primary:"+path.substring(root.length(),end);
+                else if(path.matches("/storage/[0-9a-fA-F]{4}-[0-9a-fA-F]{4}/.+/.+"))
+                    id=path.substring(9,18).toUpperCase(Locale.ROOT)+":"+path.substring(19,end);
+            }catch(Exception ignored){}
+        }
         for(UriPermission p:c.getContentResolver().getPersistedUriPermissions()){
             if(p.isWritePermission()&&p.isReadPermission()&&DocumentsContract.isTreeUri(p.getUri())){
-                Uri match=under(p.getUri(),location(c,file));
+                Uri match=under(p.getUri(),id);
                 if(match!=null)return match;
             }
         }
@@ -112,6 +133,7 @@ final class FilesIO {
     }
     static final class Exists extends IOException {}
     static void saveIn(Context c, Uri tree,String name,String content)throws Exception{
+        if(Uri.EMPTY.equals(tree)){Downloads.save(c,name,content);return;}
         ContentResolver cr=c.getContentResolver();
         String id=directoryId(tree);
         Uri parent=DocumentsContract.buildDocumentUriUsingTree(tree,id);

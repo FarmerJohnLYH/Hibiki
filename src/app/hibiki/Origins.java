@@ -37,6 +37,10 @@ final class Origins {
         }catch(Exception ignored){}
     }
     static String existing(Context c,Uri tree,String name)throws Exception{
+        if(Uri.EMPTY.equals(tree)){
+            Uri entry=Downloads.find(c,name);
+            return entry==null?null:identify(c,entry);
+        }
         String root=FilesIO.directoryId(tree);
         Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,root);
         String[] cols={Document.COLUMN_DISPLAY_NAME,Document.COLUMN_DOCUMENT_ID};
@@ -45,14 +49,17 @@ final class Origins {
             while(cur.moveToNext()){
                 if(!name.equalsIgnoreCase(cur.getString(0)))continue;
                 Uri file=DocumentsContract.buildDocumentUriUsingTree(tree,cur.getString(1));
+                return identify(c,file);
+            }
+        }
+        return null;
+    }
+    private static String identify(Context c,Uri file){
                 try(InputStream in=c.getContentResolver().openInputStream(file)){
                     String hash=digest(in,32L<<20);
                     String model=c.getSharedPreferences("subtitle_sources",0).getString(hash,null);
                     if(model!=null)return "内容匹配本机记录 · "+model;
                 }catch(Exception ignored){}
-                return "来源未确认";
-            }
-        }
-        return null;
+        return "来源未确认";
     }
 }
