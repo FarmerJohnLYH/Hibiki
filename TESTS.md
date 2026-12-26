@@ -75,3 +75,14 @@ bash run.sh app.hibiki.LiveQueueTest app.hibiki.JobServiceTest app.hibiki.CodecR
 ```
 
 调度测试覆盖 FIFO、运行中追加、降档不中断、取消、负载预算和阶段估时。Robolectric 模拟 Android 8 和 Android 15，验证文件选择、目录授权复用、服务读取期间追加和并行调整。未测小米平板的长时间负载、温度、峰值内存和时间预测误差。
+
+## 1.2.1 恢复与降并行测试
+
+执行上面的 QueueTest 即可复现 30 轮智能 3 路切换至手动 2 路、暂停多余任务及恢复 3 路的检查。以下测试使用本地 Robolectric 的 API 26 与 API 35。
+
+```bash
+cd tests/robolectric
+bash run.sh app.hibiki.ResumeTest app.hibiki.LiveQueueTest app.hibiki.JobServiceTest app.hibiki.CodecRetryTest app.hibiki.AacFallbackTest
+```
+
+ResumeTest 关闭并重新打开私有数据库，检查事务回滚、队列追加、已完成任务跳过、语言与字幕恢复。模拟 PCM 音轨从 120.5 秒续读，断言只预读到断点附近、后续样本数与首帧值正确。另用已完成的识别和翻译断点验证不加载模型即可重新生成 SRT。上述测试不能替代平板实机重启及各厂商解码器验证。

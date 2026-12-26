@@ -8,7 +8,26 @@ final class LiveQueue<T> {
     interface Budget{int limit(int active);}
     static final long PERIOD=300000;
     private final ArrayList<T> items=new ArrayList<>();
-    private final Set<Thread> running=new HashSet<>();
+    private final Set<Thread> running=new LinkedHashSet<>();
+    private final Set<Thread> parked=new HashSet<>();
+    synchronized boolean excess(){
+        int position=0;
+        for(Thread t:running){
+            if(t==Thread.currentThread())return position>=limit;
+            position++;
+        }
+        return false;
+    }
+    synchronized void awaitTurn()throws InterruptedException{
+        Thread me=Thread.currentThread();
+        try{
+            while(!stopped&&excess()){
+                parked.add(me);
+                wait();
+            }
+            if(stopped)throw new InterruptedException();
+        }finally{parked.remove(me);}
+    }
     private int next,mode,limit=1;
     private long checkAt;
     private boolean closed,stopped;
@@ -21,11 +40,12 @@ final class LiveQueue<T> {
     }
     synchronized int mode(){return mode;}
     synchronized int limit(){return limit;}
-    synchronized int active(){return running.size();}
+    synchronized int active(){return running.size()-parked.size();}
     synchronized int done(){return next-running.size();}
     synchronized int size(){return items.size();}
     synchronized T get(int i){return items.get(i);}
     synchronized List<T> snapshot(){return new ArrayList<>(items);}
+    synchronized boolean accepting(){return !closed&&!stopped;}
     synchronized boolean append(List<T> more){
         if(closed||stopped)return false;
         items.addAll(more);notifyAll();return true;
@@ -46,9 +66,9 @@ final class LiveQueue<T> {
             if((stopped||next==items.size())&&running.isEmpty()){closed=true;return;}
             long now=System.nanoTime()/1000000;
             if(mode==0&&(checkAt==0||now>=checkAt)){
-                try{limit=Math.max(1,Math.min(4,budget.limit(running.size())));}
+                try{limit=Math.max(1,Math.min(4,budget.limit(active())));}
                 catch(RuntimeException ignored){limit=1;}
-                checkAt=now+PERIOD;
+                checkAt=now+PERIOD;notifyAll();
             }
             while(!stopped&&running.size()<limit&&next<items.size()){
                 final int index=next++;

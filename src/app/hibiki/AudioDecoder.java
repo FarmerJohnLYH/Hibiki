@@ -32,6 +32,11 @@ public final class AudioDecoder {
         decode(ctx,uri,sink,false);
     }
     public static void decode(Context ctx, Uri uri, Sink sink, boolean english) throws Exception {
+        decode(ctx,uri,sink,english,0);
+    }
+    static void decode(Context ctx,Uri uri,Sink sink,boolean english,long offset)throws Exception{
+        // Leave decoder pre-roll for seek granularity and resampler history.
+        long base=Math.max(0,offset/RATE-3);
         // Only count PCM actually accepted by the caller. The resampler may
         // still hold a partial block when the platform codec service fails.
         final class Delivery implements Sink {
@@ -46,13 +51,15 @@ public final class AudioDecoder {
             }
         }
         Delivery delivery = new Delivery();
+        delivery.discard=offset-base*RATE;
         try {
-            decodeOnce(ctx, uri, delivery, true, english);
+            decodeOnce(ctx, uri, delivery, true, english,base);
+            if(delivery.discard!=0)throw new IOException("源音轨短于已保存进度");
         } catch (RetryableCodecFailure first) {
             checkCancelled();
             Thread.sleep(350);
-            delivery.discard = delivery.delivered;
-            decodeOnce(ctx, uri, delivery, false, english);
+            delivery.discard = offset-base*RATE+delivery.delivered;
+            decodeOnce(ctx, uri, delivery, false, english,base);
             if (delivery.discard != 0) throw new IOException("备用音轨长度异常，请检查文件。");
         }
     }
@@ -62,6 +69,9 @@ public final class AudioDecoder {
     }
 
     static void decodeOnce(Context ctx, Uri uri, Sink sink, boolean retry, boolean english) throws Exception {
+        decodeOnce(ctx,uri,sink,retry,english,0);
+    }
+    private static void decodeOnce(Context ctx,Uri uri,Sink sink,boolean retry,boolean english,long base)throws Exception{
         checkCancelled();
         MediaExtractor ex = new MediaExtractor();
         try {
@@ -92,6 +102,10 @@ public final class AudioDecoder {
             if (video >= 0) ex.selectTrack(video);
             long originUs = Math.max(0, ex.getSampleTime());
             if (video >= 0) ex.unselectTrack(video);
+            if(base>0){
+                originUs+=base*1000000L;
+                ex.seekTo(originUs,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            }
             MediaFormat input = ex.getTrackFormat(audio);
             String mime = input.getString(MediaFormat.KEY_MIME);
             Timeline timeline = new Timeline(sink);

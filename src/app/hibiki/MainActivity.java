@@ -58,6 +58,7 @@ public final class MainActivity extends Activity {
                 ids[n]=FilesIO.sourceDirectory(app,item);
                 Uri output=null;
                 try{output=FilesIO.authorized(app,item,ids[n]);}catch(Exception ignored){}
+                // Prefer the durable tree grant. Per-file grants can evict older folder grants.
                 result.add(output);
             }
             main.post(()->{
@@ -100,7 +101,7 @@ public final class MainActivity extends Activity {
         LiveQueue<Job.Item> q=Job.state==Job.RUN?Job.queue:null;
         if(q==null&&busy())return;
         if(q==null&&batch==null){if(display!=null)pick(OUTPUT);return;}
-        String[] choices={"智能 · 每 5 分钟评估","1 个 · 逐个处理","2 个","3 个","4 个"};
+        String[] choices={"智能","1 个 · 逐个处理","2 个","3 个","4 个"};
         new AlertDialog.Builder(this).setTitle("最大并行数")
             .setSingleChoiceItems(choices,q==null?lanes:q.mode(),(d,i)->{
                 d.dismiss();lanes=i;
@@ -218,7 +219,7 @@ public final class MainActivity extends Activity {
         });
         secondary.setOnClickListener(v->{if(Job.state==Job.IDLE)pick(AUTHORIZE);else if(Job.state==Job.READY||Job.state==Job.SAVED)pick(SAVE);});
         setContentView(root);
-        Draft.restore(this);
+        if(!Job.recover(this))Draft.restore(this);
         if(state==null)receive(getIntent());
         else{
             Uri saved=state.getParcelable("selected");
@@ -358,7 +359,8 @@ public final class MainActivity extends Activity {
                 java.util.ArrayList<Job.Item> items=new java.util.ArrayList<>();
                 for(int n=0;n<inputs.size();n++)
                     items.add(new Job.Item(inputs.get(n),targets.get(n),titles.get(n),Job.subtitles));
-                int added=Job.append(items);
+                int added;
+                try{added=Job.append(items);}catch(RuntimeException e){clearSelection();say("无法保存队列，请检查剩余空间");refresh();return;}
                 if(added<0){
                     int token=revision;
                     main.postDelayed(()->{if(appending&&revision==token){if(started)launch();else resumePlan=true;}},100);

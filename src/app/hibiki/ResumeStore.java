@@ -1,0 +1,97 @@
+package app.hibiki;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.net.Uri;
+import java.io.File;
+import java.util.*;
+
+/** Private task journal. PCM offsets and the corresponding raw cues commit together. */
+final class ResumeStore {
+    private final SQLiteDatabase db;
+    static File file(Context c){return new File(c.getNoBackupFilesDir(),"queue-v1.db");}
+    ResumeStore(Context c){
+        db=SQLiteDatabase.openOrCreateDatabase(file(c),null);
+        db.execSQL("CREATE TABLE IF NOT EXISTS session(flags INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS task(id INTEGER PRIMARY KEY,source TEXT,folder TEXT,title TEXT,result INTEGER DEFAULT 0,status TEXT DEFAULT '',samples INTEGER DEFAULT 0,complete INTEGER DEFAULT 0,en INTEGER,stamp TEXT)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS cue(task INTEGER,kind INTEGER,num INTEGER,a INTEGER,b INTEGER,body TEXT,PRIMARY KEY(task,kind,num))");
+    }
+    void close(){db.close();}
+    private void write(Runnable block){
+        db.beginTransaction();
+        try{block.run();db.setTransactionSuccessful();}finally{db.endTransaction();}
+    }
+    int flags(){
+        try(Cursor cur=db.rawQuery("SELECT flags FROM session",null)){return cur.moveToFirst()?cur.getInt(0):-1;}
+    }
+    private void clear(){
+        db.delete("session",null,null);db.delete("cue",null,null);db.delete("task",null,null);
+    }
+    void finish(){write(this::clear);}
+    void begin(int flags,List<Job.Item> items){
+        write(()->{
+            clear();
+            db.execSQL("INSERT INTO session VALUES(?)",new Object[]{flags});
+            insert(0,items);
+        });
+    }
+    private void insert(int start,List<Job.Item> items){
+        for(Job.Item item:items)db.execSQL("INSERT INTO task(id,source,folder,title) VALUES(?,?,?,?)",
+            new Object[]{start++,item.input.toString(),item.folder.toString(),item.title});
+    }
+    void append(int start,List<Job.Item> items){write(()->insert(start,items));}
+    List<Job.Item> items(boolean srt){
+        List<Job.Item> list=new ArrayList<>();
+        try(Cursor cur=db.rawQuery("SELECT source,folder,title,result,status,samples,(SELECT count(*) FROM cue WHERE task=id AND kind>0) FROM task ORDER BY id",null)){
+            while(cur.moveToNext()){
+                Job.Item it=new Job.Item(Uri.parse(cur.getString(0)),Uri.parse(cur.getString(1)),cur.getString(2),srt);
+                it.result=cur.getInt(3);
+                if(it.result!=0)it.status=cur.getString(4);
+                else if(cur.getInt(6)>0)it.status="等待续译 · "+cur.getInt(6)+" 条已译";
+                else if(cur.getLong(5)>0)it.status="等待继续 · "+Job.clock(cur.getLong(5)/16);
+                list.add(it);
+            }
+        }
+        return list;
+    }
+    void completed(int id,Job.Item it){
+        db.execSQL("UPDATE task SET result=?,status=? WHERE id=?",new Object[]{it.result,it.status,id});
+    }
+    static final class Point {
+        long samples;
+        boolean complete;
+        Boolean english;
+        String stamp;
+    }
+    Point point(int id){
+        Point p=new Point();
+        try(Cursor c=db.rawQuery("SELECT samples,complete,en,stamp FROM task WHERE id=?",new String[]{""+id})){
+            if(!c.moveToFirst())throw new IllegalStateException("缺少队列记录");
+            p.samples=c.getLong(0);p.complete=c.getInt(1)!=0;
+            if(!c.isNull(2))p.english=c.getInt(2)!=0;
+            p.stamp=c.getString(3);
+        }
+        return p;
+    }
+    void identify(int id,boolean english,String stamp){
+        db.execSQL("UPDATE task SET en=?,stamp=? WHERE id=?",new Object[]{english?1:0,stamp,id});
+    }
+    List<Cue> cues(int id,int kind){
+        ArrayList<Cue> rows=new ArrayList<>();
+        try(Cursor c=db.rawQuery("SELECT a,b,body FROM cue WHERE task=? AND kind=? ORDER BY num",new String[]{""+id,""+kind})){
+            while(c.moveToNext())rows.add(new Cue(c.getLong(0),c.getLong(1),c.getString(2)));
+        }
+        return rows;
+    }
+    void cue(int id,int kind,int num,Cue cue){
+        db.execSQL("INSERT OR REPLACE INTO cue VALUES(?,?,?,?,?,?)",new Object[]{id,kind,num,cue.startMs,cue.endMs,cue.text});
+    }
+    void segment(int id,long samples,int start,List<Cue> cues,boolean complete){
+        write(()->{
+            int n=start;
+            for(Cue cue:cues)cue(id,0,n++,cue);
+            db.execSQL("UPDATE task SET samples=?,complete=? WHERE id=?",new Object[]{samples,complete?1:0,id});
+        });
+    }
+}

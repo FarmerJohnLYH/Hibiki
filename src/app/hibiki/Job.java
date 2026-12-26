@@ -31,6 +31,38 @@ public final class Job extends Service {
     }
     static volatile LiveQueue<Item> queue;
     static volatile boolean subtitles;
+    private static volatile ResumeStore store;
+    private final ThreadLocal<Long> waited=new ThreadLocal<>();
+    private int taskId(){return slot.get()==null?-1:slot.get()-1;}
+    private long elapsed(long start){return Math.max(1,SystemClock.elapsedRealtime()-start-(waited.get()==null?0:waited.get()));}
+    private void boundary()throws InterruptedException{
+        int id=taskId();
+        if(id<0||!queue.excess())return;
+        Item item=queue.get(id);
+        String before=item.status;
+        item.status="已暂停 · "+before;
+        item.eta.stop();
+        long now=SystemClock.elapsedRealtime();
+        queue.awaitTurn();
+        waited.set((waited.get()==null?0:waited.get())+SystemClock.elapsedRealtime()-now);
+        item.eta.start();item.status=before;
+    }
+    static boolean recover(Activity a){
+        if(state!=IDLE||worker!=null||!ResumeStore.file(a).exists())return false;
+        try{
+            ResumeStore db=new ResumeStore(a);
+            int flags;
+            try{flags=db.flags();}finally{db.close();}
+            if(flags<0)return false;
+            cancelled=false;state=RUN;msg="恢复队列";
+            Intent intent=new Intent(a,Job.class).putExtra("restore",true)
+                .putExtra("lanes",a.getSharedPreferences("audio",0).getInt("parallel",0))
+                .putExtra("auto",(flags&1)!=0).putExtra("original",(flags&2)!=0)
+                .putExtra("srt",(flags&4)!=0).putExtra(ENGLISH,(flags&8)!=0);
+            if(a.startForegroundService(intent)==null)throw new IOException();
+            return true;
+        }catch(Exception e){fail("无法恢复队列，请重新打开应用");return false;}
+    }
     static int append(List<Item> more){
         LiveQueue<Item> q=queue;
         if(q==null||cancelled)return -1;
@@ -39,6 +71,8 @@ public final class Job extends Service {
             List<Item> fresh=new ArrayList<>();
             for(Item it:q.snapshot())keys.add(key(it));
             for(Item it:more)if(keys.add(key(it)))fresh.add(it);
+            if(!q.accepting())return -1;
+            if(store!=null&&!fresh.isEmpty())store.append(q.size(),fresh);
             if(!q.append(fresh))return -1;
             return fresh.size();
         }
@@ -89,7 +123,7 @@ public final class Job extends Service {
     }
     @Override public int onStartCommand(Intent i,int flags,int id){
         if(worker!=null)return START_NOT_STICKY;
-        if(i==null||i.getData()==null){stopSelf();return START_NOT_STICKY;}
+        if(i==null||i.getData()==null&&!i.getBooleanExtra("restore",false)){stopSelf();return START_NOT_STICKY;}
         try{
             NotificationManager nm=getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"字幕生成",NotificationManager.IMPORTANCE_LOW));
@@ -109,7 +143,14 @@ public final class Job extends Service {
             ArrayList<Uri> folders=i.getParcelableArrayListExtra("folders");
             singleFolder=i.getParcelableExtra("singleFolder");
             subtitles=srtInput;
-            if(folders==null)worker=new Thread(()->runJob(u,display,duration),"subtitle-worker");
+            if(i.getBooleanExtra("restore",false)){
+                store=new ResumeStore(this);
+                queue=new LiveQueue<>(i.getIntExtra("lanes",0));
+                List<Item> items=store.items(srtInput);
+                if(items.isEmpty())throw new IOException();
+                queue.append(items);file=items.get(0).input;
+                worker=new Thread(this::batch,"subtitle-resume");
+            }else if(folders==null)worker=new Thread(()->runJob(u,display,duration),"subtitle-worker");
             else{
                 queue=new LiveQueue<>(i.getIntExtra("lanes",0));
                 ArrayList<String> names=i.getStringArrayListExtra("titles");
@@ -119,10 +160,12 @@ public final class Job extends Service {
                     items.add(new Item(source,folders.get(k),names.get(k),srtInput));
                 }
                 append(items);
+                store=new ResumeStore(this);
+                store.begin((automatic?1:0)|(original?2:0)|(srtInput?4:0)|(english?8:0),queue.snapshot());
                 worker=new Thread(this::batch,"subtitle-queue");
             }
             worker.start();
-        }catch(Throwable e){worker=null;fail("无法启动后台处理，请回到应用重试。");stopSelf();}
+        }catch(Throwable e){if(store!=null){store.close();store=null;}worker=null;fail("无法启动后台处理，请回到应用重试。");stopSelf();}
         return START_NOT_STICKY;
     }
     @Override public void onTimeout(int id,int type){
@@ -156,16 +199,22 @@ public final class Job extends Service {
         return String.format(Locale.ROOT,"%02d:%02d",t/60,t%60);
     }
     private List<Cue> recognize(Uri u,long duration,boolean english)throws Exception{
+        int id=taskId();
+        ResumeStore.Point point=id>=0?store.point(id):new ResumeStore.Point();
+        final List<Cue> all=id>=0?store.cues(id,0):new ArrayList<>();
+        if(point.complete)return english?all:Phrases.join(all);
+        waited.set(0L);
         long began=SystemClock.elapsedRealtime();
-        final ArrayList<Cue> all=new ArrayList<>();
+        long offset=point.samples;
+        if(offset>0)report("继续识别 · "+clock(offset/16),duration<=0?-1:(int)Math.min(54,55*(offset/16)/duration));
         class Chunks implements AudioDecoder.Sink {
                 Asr asr;
                 EnglishAsr en;
                 final String language=english?"英语":"日语";
                 final float[] buf=new float[120*16000];
-                int used;long total;
+                int used;long total=offset;
                 public void write(float[] data,int n)throws Exception{
-                    check();int at=0;
+                    check();boundary();int at=0;
                     while(at<n){
                         int copy=Math.min(buf.length-used,n-at);
                         System.arraycopy(data,at,buf,used,copy);
@@ -190,28 +239,32 @@ public final class Job extends Service {
                     }
                     float[] input=Arrays.copyOf(buf,n);
                     HaasAsr.Progress step=samples->{
+                        boundary();
                         long position=(total+Math.min(samples,n))/16;
-                        long now=SystemClock.elapsedRealtime(),elapsed=now-began;
+                        long now=SystemClock.elapsedRealtime(),elapsed=elapsed(began);
                         Remaining eta=estimate();
                         if(eta!=null){
                             Double mt=timing.get(sample("mt",english));
                             long tail=original?0:mt==null?-1:Math.round(mt*duration);
-                            eta.update(now,elapsed,position,duration,tail);
+                            eta.update(now,elapsed,position-offset/16,duration-offset/16,tail);
                         }
                         int weight=original?99:55;
                         report("识别"+language+" · "+clock(position)+(duration>0?" / "+clock(duration):"")+
-                            Rates.speed(position,elapsed),duration>0?(int)Math.min(weight,weight*position/duration):-1);
+                            Rates.speed(position-offset/16,elapsed),duration>0?(int)Math.min(weight,weight*position/duration):-1);
                     };
                     step.window(0);
-                    all.addAll(english?en.recognize(input,total/16,step):asr.recognize(input,total/16,step));
+                    List<Cue> part=english?en.recognize(input,total/16,step):asr.recognize(input,total/16,step);
+                    if(id>=0)store.segment(id,total+n,all.size(),part,false);
+                    all.addAll(part);
                     total+=n;
                     used-=n;System.arraycopy(buf,n,buf,0,used);
                 }
             }
         Chunks stream=new Chunks();
         try{
-            AudioDecoder.decode(this,u,stream,english);
+            AudioDecoder.decode(this,u,stream,english,offset);
             stream.process(stream.used);
+            if(id>=0)store.segment(id,stream.total,all.size(),Collections.emptyList(),true);
         }finally{
             if(stream.asr!=null)stream.asr.close();
             if(stream.en!=null)stream.en.close();
@@ -222,8 +275,12 @@ public final class Job extends Service {
             File weights=Models.current(this);
             Remaining eta=estimate();
             if(eta!=null)eta.start();
-            report("正在加载翻译模型",55);
-            List<Cue> zh=new ArrayList<>();
+            int id=taskId(),kind=external?2:1;
+            List<Cue> zh=id<0?new ArrayList<>():store.cues(id,kind);
+            int resumed=zh.size();
+            if(resumed==jp.size())return zh;
+            report(resumed>0?"继续翻译 · "+resumed+" / "+jp.size():"正在加载翻译模型",55+43*resumed/jp.size());
+            if(resumed>jp.size())throw new IOException("字幕与断点不匹配");
             Mt session=null;
             try(Mt t=external?RemoteMt.load(this,weights,Gguf.inspect(weights)):FilesIO.translator(this,queue==null?1:queue.limit())){
                 session=t;sessions.add(t);
@@ -232,24 +289,29 @@ public final class Job extends Service {
                     protected boolean removeEldestEntry(Map.Entry<String,String> entry){return size()>256;}
                 };
                 long began=SystemClock.elapsedRealtime();
-                int done=0;
+                waited.set(0L);
+                int done=resumed;
                 long characters=0,translated=0;
-                for(Cue cue:jp)characters+=cue.text.length();
+                for(int k=resumed;k<jp.size();k++)characters+=jp.get(k).text.length();
                 long span=jp.get(jp.size()-1).endMs-jp.get(0).startMs;
-                for(Cue a:jp){
-                    report("翻译成中文  ·  "+(done+1)+" / "+jp.size()+Rates.speed(done==0?0:jp.get(done-1).endMs-jp.get(0).startMs,SystemClock.elapsedRealtime()-began),55+43*done/jp.size());
+                for(Cue a:jp.subList(resumed,jp.size())){
+                    if(external&&id>=0&&queue.excess())throw new YieldModel();
+                    if(!external)boundary();
+                    report("翻译成中文  ·  "+(done+1)+" / "+jp.size()+Rates.speed(done==resumed?0:jp.get(done-1).endMs-jp.get(resumed).startMs,elapsed(began)),55+43*done/jp.size());
                     check();
                     String source=english?a.text:Phrases.forTranslation(a.text);
                     String s=cache.get(source);
                     if(s==null){s=english?t.translateEnglish(source):t.translate(source);cache.put(source,s);}
                     check();
                     if(s==null || s.trim().isEmpty() || (external && (s.contains("[日] ")||s.contains("[英] "))))throw new IOException("有对白未能翻译，请重新生成。");
-                    zh.add(new Cue(a.startMs,a.endMs,s));done++;
+                    Cue translatedCue=new Cue(a.startMs,a.endMs,s);
+                    if(id>=0)store.cue(id,kind,done,translatedCue);
+                    zh.add(translatedCue);done++;
                     translated+=a.text.length();
-                    if(eta!=null&&done>=2){
+                    if(eta!=null&&done-resumed>=2){
                         long now=SystemClock.elapsedRealtime();
-                        eta.update(now,now-began,translated,characters,0);
-                        if(done==jp.size()&&span>=30000&&done>=8)
+                        eta.update(now,elapsed(began),translated,characters,0);
+                        if(resumed==0&&done==jp.size()&&span>=30000&&done>=8)
                             timing.put(sample("mt",english),(now-began)/(double)span);
                     }
                 }
@@ -260,8 +322,20 @@ public final class Job extends Service {
         final String text,note;
         Result(String text,String note){this.text=text;this.note=note;}
     }
+    private static final class YieldModel extends Exception {}
+    private String stamp(Uri uri)throws IOException{
+        try(android.os.ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(uri,"r")){
+            android.system.StructStat stat=android.system.Os.fstat(fd.getFileDescriptor());
+            return stat.st_size+":"+stat.st_mtime;
+        }catch(Exception e){throw new IOException("读取失败，请检查源目录授权",e);}
+    }
     private Result generate(Uri u,long duration)throws Exception{
-            boolean english=automatic?AutoLanguage.english(this,u,this.english):this.english;
+            int id=taskId();
+            ResumeStore.Point saved=id<0?new ResumeStore.Point():store.point(id);
+            String identity=id<0?"":stamp(u);
+            if(saved.stamp!=null&&!saved.stamp.equals(identity))throw new IOException("源文件已变化，无法沿用断点");
+            boolean english=saved.english!=null?saved.english:automatic?AutoLanguage.english(this,u,this.english):this.english;
+            if(id>=0&&saved.stamp==null)store.identify(id,english,identity);
             long startedAt=SystemClock.elapsedRealtime();
             if(!srtInput&&duration<=0)duration=FilesIO.duration(this,u);
             report("正在读取音轨",-1);
@@ -274,11 +348,16 @@ public final class Job extends Service {
             if(original)zh=jp;
             else if(Models.active(this)){
                 report("等待自带翻译模型",55);
-                try{synchronized(externalLock){
+                try{while(true){
+                    boundary();
+                    try{synchronized(externalLock){
                     check();
                     if(externalId==null)externalId=Origins.external(this);
                     zh=translate(jp,true,english);
+                    break;
+                    }}catch(YieldModel retry){boundary();}
                 }}
+                catch(InterruptedException stopped){throw stopped;}
                 catch(Exception|LinkageError e){
                     check();
                     if(!HaasFiles.pack(2).ready(this))throw new IOException("自带模型不可用，请导入 Hy-MT3 后重试。");
@@ -302,14 +381,29 @@ public final class Job extends Service {
             return new Result(text,finalMsg+(media>0?"平均":"")+Rates.speed(media,SystemClock.elapsedRealtime()-startedAt)+"  ");
     }
 
+    private Uri readable(Item item)throws IOException{
+        try(android.os.ParcelFileDescriptor test=getContentResolver().openFileDescriptor(item.input,"r")){
+            if(test!=null)return item.input;
+        }catch(Exception ignored){}
+        String root=FilesIO.directoryId(item.folder);
+        Uri children=android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(item.folder,root);
+        String[] cols={"_display_name","document_id"};
+        try(android.database.Cursor c=getContentResolver().query(children,cols,null,null,null)){
+            while(c!=null&&c.moveToNext())if(item.title.equals(c.getString(0)))
+                return android.provider.DocumentsContract.buildDocumentUriUsingTree(item.folder,c.getString(1));
+        }
+        throw new IOException("请检查视频及源目录授权");
+    }
     private void process(Item item,int index){
+        if(item.result!=0)return;
         slot.set(index+1);
         item.status="检查同名字幕";item.eta.start();
         try{
             check();
             String existing=Origins.existing(this,item.folder,item.output);
             if(existing!=null){item.status="已存在 · "+existing;item.result=2;return;}
-            Result result=generate(item.input,0);
+            boundary();
+            Result result=generate(readable(item),0);
             synchronized(saveLock){
                 check();
                 if(queue.size()==1){body=result.text;name=item.output;Draft.keep(this,name,body);}
@@ -323,7 +417,11 @@ public final class Job extends Service {
         catch(Exception|LinkageError e){
             String reason=e.getMessage();
             item.status=reason!=null&&reason.matches(".*[一-龥].*")?"失败 · "+reason:"失败 · 请检查文件及目录权限";
-        }finally{item.eta.stop();slot.remove();}
+        }finally{
+            item.eta.stop();slot.remove();waited.remove();
+            if(item.result!=0)try{store.completed(index,item);}
+            catch(RuntimeException error){android.util.Log.w("Hibiki","Cannot journal output status");}
+        }
     }
     private void batch(){
         LiveQueue<Item> q=queue;
@@ -346,6 +444,10 @@ public final class Job extends Service {
             name="保存 "+saved+" · 跳过 "+skipped+" · 未完成 "+(q.size()-saved-skipped);
             msg=timedOut?"系统限时":cancelled?"队列已停止":"处理结束";
         }
+        try{
+            if(!timedOut&&(cancelled||saved+skipped==q.size()||finish==READY))store.finish();
+        }catch(RuntimeException error){msg="无法更新队列记录";}
+        finally{store.close();store=null;}
         final int target=finish;
         new Handler(Looper.getMainLooper()).post(()->{
             worker=null;progress=-1;state=target;

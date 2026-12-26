@@ -53,7 +53,7 @@ final class QueuePanel extends LinearLayout {
         List<Job.Item> items=q.snapshot();
         int n=q.active();
         count.setText("队列  "+q.done()+" / "+items.size());
-        parallel.setText((q.mode()==0?"智能":"手动")+" · 并行 "+n+"/"+q.limit()+(running?" ▾":""));
+        parallel.setText((q.mode()==0?"智能 · ":"")+"并行 "+(n>q.limit()?n+" → "+q.limit():n+"/"+q.limit())+(running?" ▾":""));
         parallel.setEnabled(running&&!Job.cancelled);
         add.setVisibility(running?VISIBLE:GONE);
         add.setEnabled(!Job.cancelled&&!a.appending);

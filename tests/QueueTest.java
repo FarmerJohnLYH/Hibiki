@@ -48,6 +48,32 @@ public class QueueTest {
             check(!worker.isAlive()&&q.done()==7&&seen.size()==7&&interrupts.get()==0);
             check(samples.get()==1&&!q.append(Arrays.asList(8)));
         }
+        for(int round=0;round<30;round++){
+            LiveQueue<Integer> manual=new LiveQueue<>(0);
+            manual.append(Arrays.asList(1,2,3,4));
+            AtomicIntegerArray hits=new AtomicIntegerArray(4);
+            AtomicBoolean finish=new AtomicBoolean();
+            Thread coordinator=new Thread(()->manual.run(active->3,(v,index)->{
+                try{
+                    while(!finish.get()){
+                        manual.awaitTurn();
+                        hits.incrementAndGet(index);
+                        Thread.sleep(2);
+                    }
+                }catch(InterruptedException error){throw new AssertionError(error);}
+            }));
+            coordinator.setDaemon(true);coordinator.start();
+            await(()->hits.get(2)>0);
+            manual.setMode(2);
+            await(()->manual.active()==2);
+            int paused=hits.get(2),first=hits.get(0),second=hits.get(1);
+            await(()->hits.get(0)>first&&hits.get(1)>second);
+            check(hits.get(2)==paused&&hits.get(3)==0&&manual.done()==0);
+            manual.setMode(3);await(()->hits.get(2)>paused);
+            finish.set(true);coordinator.join(2000);
+            check(!coordinator.isAlive()&&manual.done()==4);
+        }
+        System.out.println("30 x auto 3 -> manual 2 -> manual 3: pause and resume passed");
         LiveQueue<Integer> q=new LiveQueue<>(2);
         q.append(Arrays.asList(1,2,3,4));
         Thread worker=new Thread(()->q.run(n->1,(v,i)->{
