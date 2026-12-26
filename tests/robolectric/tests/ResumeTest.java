@@ -98,7 +98,7 @@ public class ResumeTest {
         db.begin(0,Collections.singletonList(a));
         db.identify(0,false,null);
         db.segment(0,32000,0,Collections.singletonList(new Cue(100,1500,"こんにちは")),true);
-        db.cue(0,1,0,new Cue(100,1500,"你好"));
+        db.cue(0,1,0,new Cue(100,1500,"「你好！」"));
         db.close();
         try(var ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
             Intent request=shadowOf(ctrl.get()).getNextStartedService();
@@ -106,7 +106,7 @@ public class ResumeTest {
             try{
                 service.get().onStartCommand(request,0,1);
                 Thread w=Job.worker;w.join(5000);shadowOf(Looper.getMainLooper()).idle();
-                assertTrue(Job.msg,Job.body.contains("你好"));
+                assertTrue(Job.msg,Job.body.contains("\r\n你好\r\n"));
                 assertTrue(Job.body.contains("00:00:00,100"));
             }finally{service.destroy();Draft.discard(ctx);}
         }

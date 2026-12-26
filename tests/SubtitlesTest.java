@@ -43,6 +43,11 @@ public class SubtitlesTest {
         return index;
     }
     public static void main(String[] args) {
+        String timing = "00:00:01,234 --> 00:00:02,567\r\n";
+        String export = Subtitles.cleanSrt("1\r\n"+timing+"……！？\r\n\r\n2\r\n"+timing+
+                "「你好！」 世界。コーヒー、どう？\r\nDon't—stop,now! 3.14～\r\n\r\n");
+        check(export.equals("1\r\n"+timing+"你好 世界 コーヒー どう\r\nDont stop now 3 14\r\n\r\n"), export);
+        check(Subtitles.cleanSrt(export).equals(export), "repeat export");
         Locale.setDefault(new Locale("ar"));
         check(Subtitles.srt(Arrays.asList(null, new Cue(1, 9, "　 \t"))).isEmpty(), "blank cue");
         long a = 100L * 3600000 + 59 * 60000 + 59999;

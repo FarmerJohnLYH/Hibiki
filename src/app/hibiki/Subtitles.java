@@ -11,6 +11,33 @@ public final class Subtitles {
     private static final String NL = "\r\n";
     private Subtitles() {}
 
+    // Only process serialized cue bodies, after translation and sentence layout.
+    private static final java.util.regex.Pattern APOSTROPHE =
+            java.util.regex.Pattern.compile("(?<=\\p{L})['’](?=\\p{L})");
+    private static final java.util.regex.Pattern SEPARATOR =
+            java.util.regex.Pattern.compile("[\\p{P}\\p{Z}\\s~～]+");
+
+    static String cleanSrt(String serialized) {
+        StringBuilder result = new StringBuilder();
+        int number = 0;
+        for (String block : serialized.split(NL + NL)) {
+            String[] lines = block.split(NL);
+            boolean started = false;
+            for (int i = 2; i < lines.length; i++) {
+                String joined = APOSTROPHE.matcher(lines[i]).replaceAll("");
+                String body = SEPARATOR.matcher(joined).replaceAll(" ").trim();
+                if (body.isEmpty()) continue;
+                if (!started) {
+                    result.append(++number).append(NL).append(lines[1]).append(NL);
+                    started = true;
+                }
+                result.append(body).append(NL);
+            }
+            if (started) result.append(NL);
+        }
+        return result.toString();
+    }
+
     /** Keeps ASR order. Encode this result as UTF-8 when writing the file. */
     public static String srt(List<Cue> cues) {
         List<Cue> items = new ArrayList<>();

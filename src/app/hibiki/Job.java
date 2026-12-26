@@ -426,14 +426,14 @@ public final class Job extends Service {
                 }
             }else zh=translate(jp,false,english);
             report("整理时间轴",99);
-            String text=srtInput?SrtInput.write(zh):Subtitles.srt(zh);
+            String text=Subtitles.cleanSrt(srtInput?SrtInput.write(zh):Subtitles.srt(zh));
             if(text.trim().isEmpty())throw new IOException("没有生成有效字幕。");
             check();
             String finalMsg=automatic?(english?"英语 · ":"日语 · "):"";
             int unresolved=0;
             String marker=english?"[英]":"[日]";
             for(Cue c:zh)if(c.text.contains(marker+" "))unresolved++;
-            if(unresolved!=0)finalMsg=unresolved+" 条字幕含未译原文，已标记 "+marker+"。"+finalMsg;
+            if(unresolved!=0)finalMsg=unresolved+" 条字幕含未译原文，已标记 "+marker.charAt(1)+"。"+finalMsg;
             if(fallback)finalMsg="本次已改用内置模型。"+finalMsg;
             Origins.record(this,text,(english?"英语 · ":"日语 · ")+(original?"原文":Models.active(this)&&!fallback?externalId:"默认 Hy-MT3"));
             long media=srtInput?jp.get(jp.size()-1).endMs-jp.get(0).startMs:duration;

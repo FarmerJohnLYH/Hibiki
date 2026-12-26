@@ -1,6 +1,8 @@
 # 离线视频字幕
 
-[下载 1.2.2 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.2.2/Hibiki-1.2.2.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.2.3 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.2.3/Hibiki-1.2.3.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+
+新生成的字幕自动去除正文标点，保留时间码。已保存的字幕不会自动改写。
 
 选视频，点「开始翻译」。默认逐个读取音轨语言标签，缺失时参考已安装模型和文件标题。日英混合标题可能误判，可点任务语言手动调整。只自动保存到已授权的源目录。选择视频后首次授权所在文件夹或共同上级目录，之后复用，整批按文件分别定位。若系统隐藏路径，则比对已授权目录下的文档标识或文件设备号和 inode。无法确认时保留选择，等待重新授权，不会按同名猜测或转存下载目录。
 
