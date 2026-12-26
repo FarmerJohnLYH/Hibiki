@@ -113,7 +113,7 @@ final class ConfirmationView extends LinearLayout {
         if(count<2){parallel.setText("检查文件夹中的同名字幕  ›");return;}
         duration.setText("共 "+count+" 个 · 以上为首个");
         output.setText("各视频所在文件夹");
-        parallel.setText("并行数量    "+(lanes==1?"逐个处理":"同时 "+lanes+" 个")+"   ›");
+        parallel.setText("并行数量    "+(lanes==0?"智能":lanes==1?"逐个处理":"同时 "+lanes+" 个")+"   ›");
     }
     static String time(long ms){
         if(ms<=0)return "时长未知";

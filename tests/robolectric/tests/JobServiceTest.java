@@ -74,7 +74,7 @@ public class JobServiceTest {
     }
     void start()throws Exception{
         Job.state=Job.RUN;
-        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(new Intent().setData(input),0,1));
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(new Intent().setData(input).putExtra("singleFolder",FlowTest.tree("primary:Movies")),0,1));
         assertEquals(Job.msg,Job.RUN,Job.state);
         assertTrue(Extractor.opened.await(15,TimeUnit.SECONDS));
         assertNotNull(Job.worker);
@@ -103,7 +103,7 @@ public class JobServiceTest {
     @Test public void foregroundPermissionDenied(){
         Job.state=Job.RUN;
         shadowOf(service).setThrowInStartForeground(new SecurityException("no foreground grant"));
-        service.onStartCommand(new Intent().setData(input),0,1);
+        service.onStartCommand(new Intent().setData(input).putExtra("singleFolder",FlowTest.tree("primary:Movies")),0,1);
         assertTrue(shadowOf(service).isStoppedBySelf()); assertNull(Job.worker);
         assertEquals(Job.ERROR,Job.state); assertTrue(Job.msg.contains("无法启动后台处理"));
     }

@@ -128,6 +128,9 @@ final class EnglishAsr implements AutoCloseable {
         return out;
     }
     synchronized List<Cue> recognize(float[] input,long origin)throws Exception{
+        return recognize(input,origin,null);
+    }
+    synchronized List<Cue> recognize(float[] input,long origin,HaasAsr.Progress progress)throws Exception{
         check();
         if(encoder==null)throw new IllegalStateException("英语识别器已关闭。");
         List<Word> words=new ArrayList<>();
@@ -138,6 +141,7 @@ final class EnglishAsr implements AutoCloseable {
         for(int a=0;a<data.length;){
             int b=HaasMel.cut(data,a);
             window(data,a,b,origin-pad/16,words);a=b;
+            if(progress!=null)progress.window(a);
         }
         return group(words,origin,origin+(input.length+15)/16L);
     }

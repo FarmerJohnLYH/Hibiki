@@ -11,8 +11,11 @@ import java.util.*;
 
 final class FilesIO {
     static NativeMt translator(Context context)throws IOException{
+        return translator(context,1);
+    }
+    static NativeMt translator(Context context,int lanes)throws IOException{
         return new NativeMt(HaasFiles.translation(context).getAbsolutePath(),0,
-            Math.max(1,Math.min(4,Runtime.getRuntime().availableProcessors())));
+            Math.max(1,Math.min(4,Runtime.getRuntime().availableProcessors()/lanes)));
     }
     static long duration(Context c,Uri u){
         android.media.MediaMetadataRetriever r=null;

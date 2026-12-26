@@ -17,10 +17,46 @@ public final class Job extends Service {
     static volatile Thread worker;
     static volatile String summary,batchTitle;
     private static final Set<Mt> sessions=java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private static volatile Thread[] lanes;
+    static final class Item {
+        final Uri input,folder;
+        final String title,output;
+        volatile String status="等待中";
+        volatile int result;
+        final Remaining eta=new Remaining();
+        Item(Uri input,Uri folder,String title,boolean srt){
+            this.input=input;this.folder=folder;this.title=title;
+            String name=FilesIO.subtitleName(title);
+            output=srt?SrtInput.output(name):name;
+        }
+    }
+    static volatile LiveQueue<Item> queue;
+    static volatile boolean subtitles;
+    static int append(List<Item> more){
+        LiveQueue<Item> q=queue;
+        if(q==null||cancelled)return -1;
+        synchronized(q){
+            Set<String> keys=new HashSet<>();
+            List<Item> fresh=new ArrayList<>();
+            for(Item it:q.snapshot())keys.add(key(it));
+            for(Item it:more)if(keys.add(key(it)))fresh.add(it);
+            if(!q.append(fresh))return -1;
+            return fresh.size();
+        }
+    }
+    private static String key(Item it){
+        return it.folder.getAuthority()+"|"+FilesIO.directoryId(it.folder)+"|"+it.output.toLowerCase(Locale.ROOT);
+    }
+    private final Map<String,Double> timing=new java.util.concurrent.ConcurrentHashMap<>();
+    private String sample(String phase,boolean en){
+        return phase+(en?"en":"ja")+queue.active();
+    }
+    private Remaining estimate(){
+        Integer index=slot.get();
+        return index==null?null:queue.get(index-1).eta;
+    }
     private final Object externalLock=new Object(),saveLock=new Object();
     private String externalId;
-    private int finished,total;
+
     private final ThreadLocal<Integer> slot=new ThreadLocal<>();
     private static final int NOTICE=101;
     private static final String CHANNEL="subtitles";
@@ -32,14 +68,14 @@ public final class Job extends Service {
     private volatile boolean timedOut;
     private PowerManager.WakeLock lock;
     static void reset(){
-        summary=batchTitle=null;state=IDLE;body=msg=name="";file=null;progress=-1;
+        queue=null;summary=batchTitle=null;state=IDLE;body=msg=name="";file=null;progress=-1;
     }
     static void cancel(){
         if(state!=RUN)return;
         cancelled=true;
         for(Mt mt:sessions)mt.cancel();
-        Thread[] running=lanes;
-        if(running!=null)for(Thread t:running)if(t!=null)t.interrupt();
+        LiveQueue<Item> q=queue;
+        if(q!=null)q.stop();
         Thread w=worker;
         if(w!=null)w.interrupt();
     }
@@ -72,8 +108,19 @@ public final class Job extends Service {
             long duration=i.getLongExtra(DURATION,-1);
             ArrayList<Uri> folders=i.getParcelableArrayListExtra("folders");
             singleFolder=i.getParcelableExtra("singleFolder");
-            worker=folders==null?new Thread(()->runJob(u,display,duration),"subtitle-worker"):
-                new Thread(()->batch(i.getClipData(),folders,i.getIntExtra("lanes",1)),"subtitle-queue");
+            subtitles=srtInput;
+            if(folders==null)worker=new Thread(()->runJob(u,display,duration),"subtitle-worker");
+            else{
+                queue=new LiveQueue<>(i.getIntExtra("lanes",0));
+                ArrayList<String> names=i.getStringArrayListExtra("titles");
+                List<Item> items=new ArrayList<>();
+                for(int k=0;k<folders.size();k++){
+                    Uri source=i.getClipData().getItemAt(k).getUri();
+                    items.add(new Item(source,folders.get(k),names.get(k),srtInput));
+                }
+                append(items);
+                worker=new Thread(this::batch,"subtitle-queue");
+            }
             worker.start();
         }catch(Throwable e){worker=null;fail("无法启动后台处理，请回到应用重试。");stopSelf();}
         return START_NOT_STICKY;
@@ -88,8 +135,10 @@ public final class Job extends Service {
     private synchronized void report(String s,int n)throws InterruptedException{
         check();
         if(slot.get()!=null){
+            LiveQueue<Item> q=queue;
+            q.get(slot.get()-1).status=s;
             s="第 "+slot.get()+" 个 · "+s;
-            n=finished*100/total;
+            if(q.size()>1)n=100*q.done()/q.size();
         }
         msg=s;progress=n;
         long t=SystemClock.elapsedRealtime();
@@ -139,10 +188,24 @@ public final class Job extends Service {
                         if(english)en=new EnglishAsr(HaasFiles.english(Job.this));
                         else asr=new Asr(Job.this);
                     }
-                    report("识别"+language+"  ·  "+clock(total/16)+(duration>0?" / "+clock(duration):"")+Rates.speed(total/16,SystemClock.elapsedRealtime()-began),duration>0?(int)Math.min(54,55*(total/16)/duration):-1);
                     float[] input=Arrays.copyOf(buf,n);
-                    all.addAll(english?en.recognize(input,total/16):asr.recognize(input,total/16));
-                    total+=n;used-=n;System.arraycopy(buf,n,buf,0,used);
+                    HaasAsr.Progress step=samples->{
+                        long position=(total+Math.min(samples,n))/16;
+                        long now=SystemClock.elapsedRealtime(),elapsed=now-began;
+                        Remaining eta=estimate();
+                        if(eta!=null){
+                            Double mt=timing.get(sample("mt",english));
+                            long tail=original?0:mt==null?-1:Math.round(mt*duration);
+                            eta.update(now,elapsed,position,duration,tail);
+                        }
+                        int weight=original?99:55;
+                        report("识别"+language+" · "+clock(position)+(duration>0?" / "+clock(duration):"")+
+                            Rates.speed(position,elapsed),duration>0?(int)Math.min(weight,weight*position/duration):-1);
+                    };
+                    step.window(0);
+                    all.addAll(english?en.recognize(input,total/16,step):asr.recognize(input,total/16,step));
+                    total+=n;
+                    used-=n;System.arraycopy(buf,n,buf,0,used);
                 }
             }
         Chunks stream=new Chunks();
@@ -157,10 +220,12 @@ public final class Job extends Service {
     }
     private List<Cue> translate(List<Cue> jp,boolean external,boolean english)throws Exception{
             File weights=Models.current(this);
+            Remaining eta=estimate();
+            if(eta!=null)eta.start();
             report("正在加载翻译模型",55);
             List<Cue> zh=new ArrayList<>();
             Mt session=null;
-            try(Mt t=external?RemoteMt.load(this,weights,Gguf.inspect(weights)):FilesIO.translator(this)){
+            try(Mt t=external?RemoteMt.load(this,weights,Gguf.inspect(weights)):FilesIO.translator(this,queue==null?1:queue.limit())){
                 session=t;sessions.add(t);
                 // Within one video only. Never persist the dialogue cache.
                 Map<String,String> cache=new LinkedHashMap<String,String>(300,.75f,true){
@@ -168,6 +233,9 @@ public final class Job extends Service {
                 };
                 long began=SystemClock.elapsedRealtime();
                 int done=0;
+                long characters=0,translated=0;
+                for(Cue cue:jp)characters+=cue.text.length();
+                long span=jp.get(jp.size()-1).endMs-jp.get(0).startMs;
                 for(Cue a:jp){
                     report("翻译成中文  ·  "+(done+1)+" / "+jp.size()+Rates.speed(done==0?0:jp.get(done-1).endMs-jp.get(0).startMs,SystemClock.elapsedRealtime()-began),55+43*done/jp.size());
                     check();
@@ -177,6 +245,13 @@ public final class Job extends Service {
                     check();
                     if(s==null || s.trim().isEmpty() || (external && (s.contains("[日] ")||s.contains("[英] "))))throw new IOException("有对白未能翻译，请重新生成。");
                     zh.add(new Cue(a.startMs,a.endMs,s));done++;
+                    translated+=a.text.length();
+                    if(eta!=null&&done>=2){
+                        long now=SystemClock.elapsedRealtime();
+                        eta.update(now,now-began,translated,characters,0);
+                        if(done==jp.size()&&span>=30000&&done>=8)
+                            timing.put(sample("mt",english),(now-began)/(double)span);
+                    }
                 }
             }finally{if(session!=null)sessions.remove(session);}
             return zh;
@@ -195,8 +270,10 @@ public final class Job extends Service {
             if(jp.isEmpty())throw new IOException("没有识别到对白，请检查所选语言和音轨。");
             List<Cue> zh;
             boolean fallback=false;
+            if(estimate()!=null)estimate().start();
             if(original)zh=jp;
             else if(Models.active(this)){
+                report("等待自带翻译模型",55);
                 try{synchronized(externalLock){
                     check();
                     if(externalId==null)externalId=Origins.external(this);
@@ -225,76 +302,55 @@ public final class Job extends Service {
             return new Result(text,finalMsg+(media>0?"平均":"")+Rates.speed(media,SystemClock.elapsedRealtime()-startedAt)+"  ");
     }
 
-    private synchronized void completed(){
-        finished++;
-        progress=finished*100/total;
-        batchTitle="已处理 "+finished+" / "+total+" · 最多 "+lanes.length+" 个并行";
-    }
-    private void batch(ClipData clips,List<Uri> folders,int parallel){
-        String detail="队列启动失败";
+    private void process(Item item,int index){
+        slot.set(index+1);
+        item.status="检查同名字幕";item.eta.start();
         try{
-            total=clips.getItemCount();finished=0;
-            int count=Math.max(1,Math.min(Math.min(3,total),parallel));
-            Thread[] threads=new Thread[count];
-            String[] lines=new String[total],outputs=new String[total];
-            Set<String> reserved=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-            java.util.concurrent.atomic.AtomicInteger next=new java.util.concurrent.atomic.AtomicInteger();
-            java.util.concurrent.atomic.AtomicInteger saved=new java.util.concurrent.atomic.AtomicInteger();
-            java.util.concurrent.atomic.AtomicInteger skipped=new java.util.concurrent.atomic.AtomicInteger();
-            batchTitle="共 "+total+" 个 · 最多 "+count+" 个并行";
-            for(int k=0;k<total&&!cancelled;k++){
-                String display=FilesIO.displayName(this,clips.getItemAt(k).getUri());
-                outputs[k]=display.isEmpty()?"字幕-"+(k+1)+".srt":FilesIO.subtitleName(display);
-                if(srtInput)outputs[k]=SrtInput.output(outputs[k]);
-                Uri target=folders.get(k);
-                String key=target.getAuthority()+"|"+FilesIO.directoryId(target);
-                if(!reserved.add(key+"|"+outputs[k]))lines[k]="跳过 · 队列内重名";
+            check();
+            String existing=Origins.existing(this,item.folder,item.output);
+            if(existing!=null){item.status="已存在 · "+existing;item.result=2;return;}
+            Result result=generate(item.input,0);
+            synchronized(saveLock){
+                check();
+                if(queue.size()==1){body=result.text;name=item.output;Draft.keep(this,name,body);}
+                FilesIO.saveIn(this,item.folder,item.output,result.text);
+                if(!body.isEmpty())Draft.discard(this);
             }
-            Runnable consume=()->{
-                while(!cancelled){
-                    int k=next.getAndIncrement();
-                    if(k>=total)return;
-                    slot.set(k+1);
-                    try{
-                        check();
-                        if(lines[k]!=null){skipped.incrementAndGet();continue;}
-                        Uri u=clips.getItemAt(k).getUri();
-                        Uri tree=folders.get(k);
-                        String existing=Origins.existing(this,tree,outputs[k]);
-                        if(existing!=null){lines[k]="已存在 · "+existing;skipped.incrementAndGet();continue;}
-                        Result r=generate(u,0);
-                        synchronized(saveLock){
-                            check();FilesIO.saveIn(this,tree,outputs[k],r.text);
-                        }
-                        lines[k]=r.note+"已保存 · "+"源目录";saved.incrementAndGet();
-                    }catch(FilesIO.Exists e){lines[k]="已存在 · 未覆盖";skipped.incrementAndGet();}
-                    catch(InterruptedException e){return;}
-                    catch(OutOfMemoryError e){lines[k]="内存不足，请减少并行数";cancel();return;}
-                    catch(Exception|LinkageError e){
-                        String reason=e.getMessage();
-                        lines[k]=reason!=null&&reason.matches(".*[一-龥].*")?"失败 · "+reason:"失败 · 请检查文件及目录权限";
-                    }finally{completed();}
-                }
-            };
-            for(int k=0;k<count;k++)threads[k]=new Thread(consume,"subtitle-"+k);
-            lanes=threads;
-            for(Thread t:threads)if(!cancelled)t.start();
-            for(Thread t:threads)while(t.isAlive())try{t.join();}catch(InterruptedException e){cancel();}
-            StringBuilder report=new StringBuilder();
-            for(int k=0;k<total;k++)report.append(k+1).append(". ").append(outputs[k]==null?"":outputs[k])
-                .append("\n").append(lines[k]==null?"未完成":lines[k]).append("\n\n");
-            detail=report.toString();
-            name="保存 "+saved+" · 跳过 "+skipped+" · 未完成 "+(total-saved.get()-skipped.get());
-        }catch(Throwable e){name="批量处理未完成";cancel();}
-        finally{
-            Thread[] group=lanes;
-            if(group!=null)for(Thread t:group)while(t.isAlive())try{t.join();}catch(InterruptedException ignored){}
-            lanes=null;summary=detail;batchTitle=null;
-            new Handler(Looper.getMainLooper()).post(()->{
-                worker=null;progress=-1;msg=timedOut?"系统限时":cancelled?"队列已停止":"处理结束";
-                state=SAVED;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
-            });
+            item.status=result.note+"已保存到源目录";item.result=1;
+        }catch(FilesIO.Exists e){item.status="已有字幕，未覆盖";item.result=2;}
+        catch(InterruptedException e){item.status="已取消";}
+        catch(OutOfMemoryError e){item.status="内存不足，请减少并行数";cancel();}
+        catch(Exception|LinkageError e){
+            String reason=e.getMessage();
+            item.status=reason!=null&&reason.matches(".*[一-龥].*")?"失败 · "+reason:"失败 · 请检查文件及目录权限";
+        }finally{item.eta.stop();slot.remove();}
+    }
+    private void batch(){
+        LiveQueue<Item> q=queue;
+        q.run(new LoadBudget(this,!original),this::process);
+        int saved=0,skipped=0;
+        StringBuilder details=new StringBuilder();
+        for(Item item:q.snapshot()){
+            if(item.result==1)saved++;
+            if(item.result==2)skipped++;
+            if(item.status.equals("等待中"))item.status="未处理";
+            details.append(item.title).append("\n").append(item.status).append("\n\n");
         }
+        int finish=SAVED;
+        if(q.size()==1){
+            Item item=q.get(0);name=item.output;msg=item.status;
+            if(item.result==2){summary=details.toString();msg="同名字幕已存在，未覆盖";}
+            else if(item.result==0)finish=!body.isEmpty()?READY:cancelled?IDLE:ERROR;
+        }else{
+            summary=details.toString();body="";
+            name="保存 "+saved+" · 跳过 "+skipped+" · 未完成 "+(q.size()-saved-skipped);
+            msg=timedOut?"系统限时":cancelled?"队列已停止":"处理结束";
+        }
+        final int target=finish;
+        new Handler(Looper.getMainLooper()).post(()->{
+            worker=null;progress=-1;state=target;
+            stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+        });
     }
     private void runJob(Uri u,String display,long duration){
         int finish=ERROR;

@@ -44,6 +44,9 @@ public final class Asr implements AutoCloseable {
     }
 
     public synchronized List<Cue> recognize(float[] pcm, long offsetMs) throws Exception {
+        return recognize(pcm,offsetMs,null);
+    }
+    synchronized List<Cue> recognize(float[] pcm,long offsetMs,HaasAsr.Progress progress)throws Exception {
         HaasAsr.check();
         if (closed) throw new IllegalStateException("日语识别器已关闭。");
         float gain = inputGain(pcm);
@@ -60,7 +63,7 @@ public final class Asr implements AutoCloseable {
                 if (input == pcm) input = pcm.clone();
                 for (int i = left; i < left + pcm.length; i++) input[i] *= gain;
             }
-            HaasAsr.Result result = engine.transcribe(input);
+            HaasAsr.Result result = engine.transcribe(input,progress);
             if (result.text.isEmpty()) return new ArrayList<>();
             if (left != 0) {
                 List<HaasAsr.Token> aligned = new ArrayList<>();

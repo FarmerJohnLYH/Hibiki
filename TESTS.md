@@ -60,3 +60,18 @@
 ```bash
 python3 -B tests/results/1.1.0/check.py
 ```
+
+## 1.2.0 本地队列测试
+
+使用 JDK 17+，在仓库根目录执行以下命令。Robolectric 依赖由仓库中的校验清单固定，下载后离线运行。
+
+```bash
+mkdir -p out/queue
+java -m jdk.compiler/com.sun.tools.javac.Main -d out/queue src/app/hibiki/{LiveQueue,Remaining}.java tests/QueueTest.java
+java -cp out/queue app.hibiki.QueueTest
+cd tests/robolectric
+python3 fetch.py
+bash run.sh app.hibiki.LiveQueueTest app.hibiki.JobServiceTest app.hibiki.CodecRetryTest app.hibiki.AacFallbackTest
+```
+
+调度测试覆盖 FIFO、运行中追加、降档不中断、取消、负载预算和阶段估时。Robolectric 模拟 Android 8 和 Android 15，验证文件选择、目录授权复用、服务读取期间追加和并行调整。未测小米平板的长时间负载、温度、峰值内存和时间预测误差。

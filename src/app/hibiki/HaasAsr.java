@@ -138,7 +138,11 @@ final class HaasAsr implements AutoCloseable {
         return s.substring(0,stop);
     }
 
+    interface Progress {void window(int samples)throws InterruptedException;}
     public synchronized Result transcribe(float[] pcm)throws OrtException,IOException,InterruptedException{
+        return transcribe(pcm,null);
+    }
+    synchronized Result transcribe(float[] pcm,Progress progress)throws OrtException,IOException,InterruptedException{
         check();
         if(encoder==null)throw new IllegalStateException("Haas recognizer closed");
         List<Token> tokens=new ArrayList<>();
@@ -154,6 +158,7 @@ final class HaasAsr implements AutoCloseable {
                 text.append(text(tokens,first,tokens.size()));
             }
             a=b;
+            if(progress!=null)progress.window(a);
         }
         check();
         return new Result(text.toString(),tokens);
