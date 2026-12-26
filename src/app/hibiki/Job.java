@@ -26,7 +26,7 @@ public final class Job extends Service {
     private static final String CHANNEL="subtitles";
     static final String ENGLISH="app.hibiki.EXTRA_ENGLISH";
     static final String SOURCE_NAME="app.hibiki.EXTRA_SOURCE_NAME", DURATION="app.hibiki.EXTRA_DURATION";
-    private boolean english;
+    private boolean english,original,srtInput;
     private Uri singleFolder;
     private long lastNotify;
     private volatile boolean timedOut;
@@ -64,6 +64,7 @@ public final class Job extends Service {
             lock=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Hibiki:Process");
             lock.acquire(6*3600000L);
             externalId=null;
+            original=i.getBooleanExtra("original",false);srtInput=i.getBooleanExtra("srt",false);
             english=i.getBooleanExtra(ENGLISH,false);
             final Uri u=i.getData();
             String display=i.getStringExtra(SOURCE_NAME);
@@ -105,6 +106,7 @@ public final class Job extends Service {
         return String.format(Locale.ROOT,"%02d:%02d",t/60,t%60);
     }
     private List<Cue> recognize(Uri u,long duration)throws Exception{
+        long began=SystemClock.elapsedRealtime();
         final ArrayList<Cue> all=new ArrayList<>();
         class Chunks implements AudioDecoder.Sink {
                 Asr asr;
@@ -136,7 +138,7 @@ public final class Job extends Service {
                         if(english)en=new EnglishAsr(HaasFiles.english(Job.this));
                         else asr=new Asr(Job.this);
                     }
-                    report("识别"+language+"  ·  "+clock(total/16)+(duration>0?" / "+clock(duration):""),duration>0?(int)Math.min(54,55*(total/16)/duration):-1);
+                    report("识别"+language+"  ·  "+clock(total/16)+(duration>0?" / "+clock(duration):"")+Rates.speed(total/16,SystemClock.elapsedRealtime()-began),duration>0?(int)Math.min(54,55*(total/16)/duration):-1);
                     float[] input=Arrays.copyOf(buf,n);
                     all.addAll(english?en.recognize(input,total/16):asr.recognize(input,total/16));
                     total+=n;used-=n;System.arraycopy(buf,n,buf,0,used);
@@ -163,9 +165,10 @@ public final class Job extends Service {
                 Map<String,String> cache=new LinkedHashMap<String,String>(300,.75f,true){
                     protected boolean removeEldestEntry(Map.Entry<String,String> entry){return size()>256;}
                 };
+                long began=SystemClock.elapsedRealtime();
                 int done=0;
                 for(Cue a:jp){
-                    report("翻译成中文  ·  "+(done+1)+" / "+jp.size(),55+43*done/jp.size());
+                    report("翻译成中文  ·  "+(done+1)+" / "+jp.size()+Rates.speed(done==0?0:jp.get(done-1).endMs-jp.get(0).startMs,SystemClock.elapsedRealtime()-began),55+43*done/jp.size());
                     check();
                     String source=english?a.text:Phrases.forTranslation(a.text);
                     String s=cache.get(source);
@@ -182,14 +185,16 @@ public final class Job extends Service {
         Result(String text,String note){this.text=text;this.note=note;}
     }
     private Result generate(Uri u,long duration)throws Exception{
-            if(duration<=0)duration=FilesIO.duration(this,u);
+            long startedAt=SystemClock.elapsedRealtime();
+            if(!srtInput&&duration<=0)duration=FilesIO.duration(this,u);
             report("正在读取音轨",-1);
-            List<Cue> jp=recognize(u,duration);
+            List<Cue> jp=srtInput?SrtInput.read(getContentResolver().openInputStream(u)):recognize(u,duration);
             check();
             if(jp.isEmpty())throw new IOException("没有识别到对白，请检查所选语言和音轨。");
             List<Cue> zh;
             boolean fallback=false;
-            if(Models.active(this)){
+            if(original)zh=jp;
+            else if(Models.active(this)){
                 try{synchronized(externalLock){
                     check();
                     if(externalId==null)externalId=Origins.external(this);
@@ -204,7 +209,7 @@ public final class Job extends Service {
                 }
             }else zh=translate(jp,false);
             report("整理时间轴",99);
-            String text=Subtitles.srt(zh);
+            String text=srtInput?SrtInput.write(zh):Subtitles.srt(zh);
             if(text.trim().isEmpty())throw new IOException("没有生成有效字幕。");
             check();
             String finalMsg="";
@@ -213,8 +218,9 @@ public final class Job extends Service {
             for(Cue c:zh)if(c.text.contains(marker+" "))unresolved++;
             if(unresolved!=0)finalMsg=unresolved+" 条字幕含未译原文，已标记 "+marker+"。"+finalMsg;
             if(fallback)finalMsg="本次已改用内置模型。"+finalMsg;
-            Origins.record(this,text,(english?"英语 · ":"日语 · ")+(Models.active(this)&&!fallback?externalId:"默认 Hy-MT3"));
-            return new Result(text,finalMsg);
+            Origins.record(this,text,(english?"英语 · ":"日语 · ")+(original?"原文":Models.active(this)&&!fallback?externalId:"默认 Hy-MT3"));
+            long media=srtInput?jp.get(jp.size()-1).endMs-jp.get(0).startMs:duration;
+            return new Result(text,finalMsg+(media>0?"平均":"")+Rates.speed(media,SystemClock.elapsedRealtime()-startedAt)+"  ");
     }
 
     private synchronized void completed(){
@@ -237,6 +243,7 @@ public final class Job extends Service {
             for(int k=0;k<total&&!cancelled;k++){
                 String display=FilesIO.displayName(this,clips.getItemAt(k).getUri());
                 outputs[k]=display.isEmpty()?"字幕-"+(k+1)+".srt":FilesIO.subtitleName(display);
+                if(srtInput)outputs[k]=SrtInput.output(outputs[k]);
                 Uri target=folders.get(k);
                 if(!reserved.add(target.getAuthority()+"\u0001"+FilesIO.directoryId(target)+"\u0001"+outputs[k]))lines[k]="跳过 · 队列内重名";
             }
@@ -291,6 +298,7 @@ public final class Job extends Service {
         String finalMsg="";
         try{
             check();file=u;name=display==null?FilesIO.name(this,u):FilesIO.subtitleName(display);
+            if(srtInput)name=SrtInput.output(name);
             Uri known=singleFolder!=null?singleFolder:FilesIO.authorized(this,u);
             if(known!=null){
                 try{

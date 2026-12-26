@@ -116,15 +116,33 @@ public final class MainActivity extends Activity {
     private static final ExecutorService metadata=Executors.newFixedThreadPool(2);
     boolean started,english;
     private static final String PREFS="audio",ENGLISH="english";
+    int mode;
+    boolean hasTranslation(){return !ModelDownload.missing(this,2);}
+    boolean original(){return mode==1||(mode==0&&!hasTranslation());}
+    int needed(){
+        if(mode!=2&&ModelDownload.missing(this,english?1:0))return english?1:0;
+        return mode>=2&&!hasTranslation()?2:-1;
+    }
+    void notifications(){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0
+                &&!getSharedPreferences(PREFS,0).getBoolean("asked",false)){
+            getSharedPreferences(PREFS,0).edit().putBoolean("asked",true).apply();
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},98);
+        }
+    }
     void chooseLanguage(){
         if(busy()||Job.state==Job.READY)return;
-        new AlertDialog.Builder(this).setTitle("音轨语言")
-            .setSingleChoiceItems(new String[]{"日语","英语"},english?1:0,(dialog,which)->{
+        String[] choices={"日语视频 → 日语原文","英语视频 → 英语原文","日语视频 → 中文字幕","英语视频 → 中文字幕","日语 SRT → 中文","英语 SRT → 中文"};
+        new AlertDialog.Builder(this).setTitle("选择任务")
+            .setSingleChoiceItems(choices,(mode==2?4:original()?0:2)+(english?1:0),(dialog,which)->{
                 dialog.dismiss();
                 if(busy()||Job.state==Job.READY)return;
-                english=which==1;
-                getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(ENGLISH,english).apply();
-                last=-1; refresh();
+                int next=which<2?1:which<4?3:2;
+                if((next==2)!=(mode==2))clearSelection();
+                mode=next;
+                english=which%2==1;
+                getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(ENGLISH,english).putInt("mode",mode).apply();
+                last=-1;refresh();
             }).setNegativeButton("取消",null).show();
     }
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -171,6 +189,7 @@ public final class MainActivity extends Activity {
         ImageView logo=add(new ImageView(this),0,72);
         logo.setImageResource(R.drawable.mark);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         english=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(ENGLISH,false);
+        mode=getSharedPreferences(PREFS,0).getInt("mode",0);
         title=label(26,INK,20);title.setTypeface(Typeface.DEFAULT_BOLD);
         description=label(16,MUTED,10);description.setMaxLines(3);description.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         description.setMinHeight(dp(48));
@@ -182,7 +201,7 @@ public final class MainActivity extends Activity {
         primary.setOnClickListener(v->{
             Thread t=Models.worker;
             if(t!=null){Models.cancel();refresh();return;}
-            if(Job.state==Job.IDLE&&ModelDownload.needed(this,english)>0){download();return;}
+            if((Job.state==Job.IDLE||Job.state==Job.SAVED||Job.state==Job.ERROR)&&needed()>=0){download(needed());return;}
             switch(Job.state){
                 case Job.RUN: Job.cancel();refresh();break;
                 case Job.READY: pick(TREE);break;
@@ -224,9 +243,9 @@ public final class MainActivity extends Activity {
         }catch(Exception e){say("无法读取分享的文件，请直接选择视频。");}
     }
     boolean valid(Uri u){return u!=null&&"content".equals(u.getScheme())&&!TextUtils.isEmpty(u.getAuthority());}
-    void download(){
+    void download(int index){
         if(busy()||Job.state==Job.READY)return;
-        ModelDownload.start(this,english);refresh();
+        ModelDownload.start(this,index);notifications();refresh();
     }
     void options(){
         if(busy()||Job.state==Job.READY)return;
@@ -234,11 +253,14 @@ public final class MainActivity extends Activity {
         String[] items={"日语识别 · ASR-ja.zip","英语识别 · ASR-en.zip","翻译 · Hy-MT3.gguf","自带翻译模型 · GGUF"};
         for(int i=0;i<3;i++)items[i]+=HaasFiles.pack(i).ready(this)?"  ✓":"";
         if(active)items[3]+="  ✓";
-        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("离线模型 · 点文件手动导入")
-            .setItems(items,(d,i)->pick(i==3?MODEL:5+i))
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("离线模型")
+            .setItems(items,(d,i)->{
+                if(i==3||HaasFiles.pack(i).ready(this)){pick(i==3?MODEL:5+i);return;}
+                new AlertDialog.Builder(this).setTitle(items[i])
+                    .setPositiveButton(ModelDownload.button(this,i),(x,w)->download(i))
+                    .setNegativeButton("手动导入",(x,w)->pick(5+i)).show();
+            })
             .setNegativeButton("关闭",null);
-        long bytes=ModelDownload.needed(this,english);
-        if(bytes>0)dialog.setPositiveButton(ModelDownload.button(this,english,bytes),(d,w)->download());
         if(active)dialog.setNeutralButton("移除自带模型",(d,w)->new AlertDialog.Builder(this)
             .setMessage("移除导入的 GGUF 副本？原文件会保留。").setNegativeButton("取消",null)
             .setPositiveButton("移除",(x,y)->{if(!busy()){Models.reset(this);last=-1;refresh();}}).show());
@@ -311,14 +333,14 @@ public final class MainActivity extends Activity {
     }
     void confirm(){
         if(!started||selected==null||display==null||busy()||Job.state==Job.READY)return;
-        if(!HaasFiles.pack(english?1:0).ready(this)||(!Models.active(this)&&!HaasFiles.pack(2).ready(this))){
+        if(needed()>=0){
             say("请下载或手动导入所需模型。");options();return;
         }
         plan();
     }
     private void launch(){
         Uri u=selected;
-        Intent request=new Intent(this,Job.class).putExtra(Job.ENGLISH,english);
+        Intent request=new Intent(this,Job.class).putExtra(Job.ENGLISH,english).putExtra("original",original()).putExtra("srt",mode==2);
         if(batch!=null){
             ClipData clips=ClipData.newRawUri("video",u);
             for(int n=1;n<batch.size();n++)clips.addItem(new ClipData.Item(batch.get(n)));
@@ -334,6 +356,7 @@ public final class MainActivity extends Activity {
             if(startForegroundService(request
                     .putExtra(Job.SOURCE_NAME,source).putExtra(Job.DURATION,length).setData(u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))==null)
                 throw new IllegalStateException();
+            notifications();
         }catch(Exception e){Job.msg="请回到应用内重新选择视频。";Job.state=Job.ERROR;}
         refresh();
     }
@@ -343,7 +366,7 @@ public final class MainActivity extends Activity {
         if((kind>=MODEL&&kind<OUTPUT))i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         else if(kind==OPEN||kind==ADD)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"video/*","audio/*","application/ogg","application/x-matroska"});
+                .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,mode==2?new String[]{"*/*"}:new String[]{"video/*","audio/*","application/ogg","application/x-matroska"});
         else if(kind==TREE||kind==OUTPUT||kind==GRANT)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
                           Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
@@ -453,9 +476,15 @@ public final class MainActivity extends Activity {
             hint.setText(importing.isInterrupted()?"正在停止":fetching?"暂停后可继续下载":"验证完成前，原模型仍然可用。");
             main.postDelayed(tick,300);return;
         }
+        if(mode==0&&selected==null&&Job.state==Job.IDLE&&ModelDownload.missing(this,english?1:0)){
+            if(!ModelDownload.missing(this,english?0:1))english=!english;
+            else if(hasTranslation())mode=2;
+        }
         if(!Models.notice.isEmpty()){say(Models.notice);Models.notice="";last=-1;}
         if(checking){
             review.render(display,duration,english);
+            review.hint.setText(original()?"原文字幕 · 优先保存在视频旁":mode==2?"中文字幕 · 保留原始 SRT":"简体中文 · 优先保存在视频旁");
+            if(mode==2&&display!=null)review.output.setText(SrtInput.output(FilesIO.subtitleName(display)));
             review.batch(batch==null?0:batch.size(),lanes);
             if(Job.worker!=null)main.postDelayed(tick,300);
             return;
@@ -465,14 +494,14 @@ public final class MainActivity extends Activity {
         if(s!=last){
             last=s;
             model.setVisibility(running||ready||writing?View.GONE:View.VISIBLE);
-            model.setText("离线模型  ·  "+(HaasFiles.pack(english?1:0).ready(this)&&(Models.active(this)||HaasFiles.pack(2).ready(this))?"已就绪":"手动导入"));
+            model.setText("离线模型  ·  下载与导入");
             title.setText(running?"生成字幕中":ready?"字幕已生成":saved?"字幕已保存":writing?"正在保存":s==Job.ERROR?"未生成字幕":getString(R.string.app_name));
             bar.setVisibility(running?View.VISIBLE:View.GONE);
             primary.setVisibility(writing?View.GONE:View.VISIBLE);
             secondary.setVisibility(ready||(saved&&!Job.body.isEmpty())?View.VISIBLE:View.GONE);
             secondary.setText(ready?"另存为":"另存一份");
-            long bytes=s==Job.IDLE?ModelDownload.needed(this,english):0;
-            primary.setText(bytes>0?ModelDownload.button(this,english,bytes):ready?"选择保存文件夹":running?"取消":s==Job.IDLE?"选择视频（可多选）":"选择其他视频");
+            int index=s==Job.IDLE||saved||s==Job.ERROR?needed():-1;
+            primary.setText(index>=0?ModelDownload.button(this,index):ready?"选择保存文件夹":running?"取消":mode==2?"选择 SRT（可多选）":s==Job.IDLE?"选择视频（可多选）":"选择其他视频");
             primary.setEnabled(true);
         }
         if(Job.summary!=null&&saved){
@@ -489,17 +518,17 @@ public final class MainActivity extends Activity {
         description.setClickable(selectable);
         description.setTextColor(selectable?GREEN:MUTED);
         String language=english?"英语":"日语";
-        String text=running&&Job.batchTitle!=null?Job.batchTitle:selectable?language+"音轨 ▾   →   中文字幕":name;
+        String text=running&&Job.batchTitle!=null?Job.batchTitle:selectable?language+(mode==2?" SRT":"视频")+" ▾ → "+(original()?"原文字幕":"中文字幕"):name;
         description.setContentDescription(selectable?"切换音轨语言，当前"+language:null);
         if(!TextUtils.equals(description.getText(),text))description.setText(text);
-        String info=s==Job.IDLE?(ModelDownload.needed(this,english)>0?"仅下载模型时联网 · 建议使用 Wi-Fi":"全程离线  ·  生成同名 SRT 文件"):s==Job.ERROR?Job.msg:saved?name+" · "+Job.msg:Job.msg;
+        String info=s==Job.IDLE?(needed()>=0?"仅下载当前所需模型 · 支持后台续传":mode==2?"离线翻译 · 另存为 .zh.srt":"全程离线  ·  生成同名 SRT 文件"):s==Job.ERROR?Job.msg:saved?name+" · "+Job.msg:Job.msg;
         if(running){
             int p=Job.progress;
             bar.setIndeterminate(p<0);
             if(p>=0)bar.setProgress(p);
             if(Job.cancelled){primary.setEnabled(false);info="正在取消，请稍候";}
         }
-        if(ready&&info.startsWith("请选择"))info="选视频所在文件夹，方便播放器自动加载。";
+        
         if(!TextUtils.equals(hint.getText(),info))hint.setText(info);
         hint.setVisibility(info.isEmpty()?View.GONE:View.VISIBLE);
         if(running||writing||Job.worker!=null)main.postDelayed(tick,300);

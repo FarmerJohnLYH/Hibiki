@@ -9,7 +9,7 @@ import static app.hibiki.MainActivity.*;
 
 /** Selection only. No permission grants, model loads, or task starts in this view. */
 final class ConfirmationView extends LinearLayout {
-    final TextView file, duration, output, language, change;
+    final TextView hint,file, duration, output, language, change;
     final LinearLayout languageRow;
     final ImageButton settings;
     final Button generate;
@@ -84,7 +84,7 @@ final class ConfirmationView extends LinearLayout {
         LinearLayout box=group(this,14,true);card(box);
         languageRow=group(box,0,false);languageRow.setMinimumHeight(dp(70));
         languageRow.setPadding(dp(20),dp(12),dp(20),dp(12));
-        text(languageRow,"音轨语言",16,INK,0,false);
+        text(languageRow,"任务语言",16,INK,0,false);
         language=value(languageRow,GREEN);
         TextView arrow=text(languageRow,"›",23,MUTED,0,false);
         arrow.setPadding(dp(14),0,0,0);
@@ -101,7 +101,7 @@ final class ConfirmationView extends LinearLayout {
         parallel.setMinHeight(dp(52));parallel.setGravity(Gravity.CENTER_VERTICAL);
         touch(parallel,v->a.chooseLanes());
         place(this,new Space(a),MATCH,0,20,1);
-        TextView hint=text(this,"简体中文 · 优先保存在视频旁",15,MUTED,16,false);
+        hint=text(this,"简体中文 · 优先保存在视频旁",15,MUTED,16,false);
         ((LayoutParams)hint.getLayoutParams()).gravity=Gravity.CENTER_HORIZONTAL;
         generate=place(this,a.action(true),MATCH,WRAP,20,0);
         generate.setText("生成字幕");

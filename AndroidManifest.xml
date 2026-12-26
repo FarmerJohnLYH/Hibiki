@@ -1,5 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.hibiki" android:versionCode="13" android:versionName="1.1.6">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.hibiki" android:versionCode="14" android:versionName="1.1.7">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING"/>
@@ -21,6 +22,7 @@
             </intent-filter>
         </activity>
         <service android:name=".ModelService" android:isolatedProcess="true" android:process=":external" android:exported="false"/>
+        <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync"/>
         <service android:name=".Job" android:exported="false" android:foregroundServiceType="dataSync|mediaProcessing"/>
     </application>
 </manifest>

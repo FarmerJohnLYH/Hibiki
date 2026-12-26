@@ -13,38 +13,35 @@ final class ModelDownload {
     static boolean missing(Context c,int i){
         return !(i==2&&Models.active(c))&&!HaasFiles.pack(i).ready(c);
     }
-    static long needed(Context c,boolean en){
-        int i=en?1:0;
-        return (missing(c,i)?sizes[i]:0)+(missing(c,2)?sizes[2]:0);
-    }
     static volatile int progress;
     static File partial(File dir,int i){return new File(dir,names[i]+".download");}
-    static String button(Context c,boolean en,long bytes){
-        for(int i:new int[]{en?1:0,2}){
-            long saved=partial(c.getNoBackupFilesDir(),i).length();
-            if(saved>0&&saved<=sizes[i]&&missing(c,i))return "继续下载 · "+(saved*100/sizes[i])+"%";
-        }
-        return "一键下载 · "+((bytes+999999)/1000000)+" MB";
+    static String button(Context c,int i){
+        long saved=partial(c.getNoBackupFilesDir(),i).length();
+        String label=new String[]{"日语识别","英语识别","中文翻译"}[i];
+        return saved>0&&saved<=sizes[i]?"继续下载"+label+" · "+(saved*100/sizes[i])+"%":
+            "下载"+label+" · "+((sizes[i]+999999)/1000000)+" MB";
     }
-    static void start(Context c,boolean en){
+    static void start(Context c,int index){
         if(Models.worker!=null)return;
         Context app=c.getApplicationContext();
         progress=0;Models.status="正在连接 GitHub";Models.notice="";
         Models.signal=new android.os.CancellationSignal();
         Models.worker=new Thread(()->{
             try{
-                for(int i:new int[]{en?1:0,2}){
-                    Models.check();
-                    if(missing(app,i))fetch(app.getNoBackupFilesDir(),i);
-                }
-                Models.notice="模型已就绪，可离线生成字幕。";
+                Models.check();
+                if(!HaasFiles.pack(index).ready(app))fetch(app.getNoBackupFilesDir(),index);
+                Models.notice="已导入 "+names[index];
             }catch(Exception e){
                 android.util.Log.w("Hibiki","Download stopped: "+e.getClass().getSimpleName()+" "+e.getStackTrace()[0]);
                 Models.notice=Thread.currentThread().isInterrupted()||e instanceof InterruptedException||Models.signal.isCanceled()
                     ?"已暂停，点击继续下载。":"space".equals(e.getMessage())?"空间不足，请清理后继续下载。":"下载或校验失败，请检查网络和存储，或手动导入。";
             }finally{Models.opened=null;Models.signal=null;Models.worker=null;}
         },"model-download");
-        Models.worker.start();
+        try{
+            if(c.startForegroundService(new android.content.Intent(c,DownloadService.class))==null)throw new IllegalStateException();
+        }catch(RuntimeException e){
+            Models.signal=null;Models.worker=null;Models.notice="请在应用内重试下载";
+        }
     }
     static void update(int i,long count){
         progress=(int)(count*100/sizes[i]);
@@ -100,14 +97,21 @@ final class ModelDownload {
                 try(InputStream in=http.getInputStream();FileOutputStream out=new FileOutputStream(part,saved>0)){
                     Models.opened=in;
                     byte[] buf=new byte[131072];
-                    long count=saved;
+                    long count=saved,baseBytes=saved,since=android.os.SystemClock.elapsedRealtime();
+                    String rate="";
                     while(count<sizes[i]){
                         Models.check();
                         int n=in.read(buf,0,(int)Math.min(buf.length,sizes[i]-count));
                         if(n<0)throw new EOFException();
                         out.write(buf,0,n);
                         count+=n;
-                        update(i,count);
+                        long now=android.os.SystemClock.elapsedRealtime();
+                        if(now-since>=1000){
+                            rate=Rates.download(count-baseBytes,now-since);
+                            since=now;baseBytes=count;
+                        }
+                        progress=(int)(count*100/sizes[i]);
+                        Models.status=names[i]+" · "+progress+"%"+rate;
                     }
                     out.getFD().sync();
                     return;
