@@ -218,6 +218,7 @@ public final class MainActivity extends Activity {
         description.setMinHeight(dp(48));
         description.setOnClickListener(v->chooseLanguage());
         bar=add(new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal),20,12);bar.setMax(100);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
         primary=button(true);secondary=button(false);hint=label(14,MUTED,13);
         Models.clean(this);
         model=button(false);model.setTextSize(14);model.setOnClickListener(v->options());
@@ -604,15 +605,21 @@ public final class MainActivity extends Activity {
         String info=s==Job.IDLE?(needed()>=0?"仅下载当前所需模型 · 支持后台续传":mode==2?"离线翻译 · 另存为 .zh.srt":"全程离线  ·  生成同名 SRT 文件"):s==Job.ERROR?Job.msg:saved?name+" · "+Job.msg:Job.msg;
         if(running){
             int p=Job.progress;
-            bar.setIndeterminate(p<0);
-            if(p>=0)bar.setProgress(p);
             LiveQueue<Job.Item> q=Job.queue;
+            if(q==null){bar.setIndeterminate(p<0);if(p>=0)bar.setProgress(p);}
             primary.setEnabled(q!=null&&q.accepting()&&q.visible()>0);
             if(q!=null)synchronized(q){
                 boolean paused=q.paused();
                 primary.setText(paused?"继续队列":"暂停队列");
                 title.setText(paused?(q.active()>0?"正在暂停":"队列已暂停"):q.idle()?"任务已暂停":"生成字幕中");
                 description.setText("已处理 "+q.done()+" / "+q.visible()+" · 并行 "+q.active());
+                Remaining.Total total=Job.total(q,SystemClock.elapsedRealtime());
+                bar.setIndeterminate(false);bar.setProgress(total.percent());
+                if(!paused&&!q.idle()){
+                    title.setText("总进度  "+total.percent()+"%");
+                    description.setText(Remaining.format(total.left()));
+                    info=total.held==0?"":"预计时间不含 "+total.held+" 个暂停任务";
+                }
                 if(paused)info="继续时保留单独暂停的任务";
                 else if(q.idle())info="点视频旁的「继续」恢复处理";
             }

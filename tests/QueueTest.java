@@ -18,12 +18,17 @@ public class QueueTest {
         check(LiveQueue.PERIOD==300000);
         Remaining eta=new Remaining();
         eta.start();check(eta.label(100).contains("估算"));
-        eta.update(1000,10000,20,100,-1);
-        check(eta.label(1000).equals("识别阶段还需约 40 秒"));
+        eta.update(1000,10000,20,100,0);
+        check(eta.label(1000).equals("预计剩余 40 秒"));
         check(eta.label(31000).contains("10 秒"));
         eta.update(1000,10000,20,100,50000);
         check(eta.label(1000).equals("预计剩余 2 分钟"));
         eta.stop();check(eta.label(1000).isEmpty());
+        Remaining.Total total=new Remaining.Total(2);
+        total.add(50,35,18,false);total.add(30,80,7,false);
+        total.add(20,0,10,false);total.add(45,0,22,false);total.add(15,0,0,true);
+        check(total.left()==39&&total.percent()==25&&total.held==1);
+        check(Remaining.format(3599999).equals("预计剩余 1 小时"));
         for(int round=0;round<30;round++){
             LiveQueue<Integer> q=new LiveQueue<>(0);
             AtomicInteger samples=new AtomicInteger();

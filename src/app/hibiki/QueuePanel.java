@@ -61,6 +61,33 @@ final class QueuePanel extends LinearLayout {
             }
         }
     };
+    private TextView floating;
+
+    void beginDrag(int id){
+        dragged=id;source=shown;
+        floating=label(15,0xffffffff);
+        floating.setGravity(Gravity.CENTER_VERTICAL);
+        floating.setSingleLine();
+        floating.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        floating.setPadding(a.dp(16),0,a.dp(16),0);
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(a.dp(12));bg.setColor(MainActivity.GREEN);
+        floating.setBackground(bg);
+        line.setBounds(0,0,0,0);
+        list.getOverlay().add(line);
+        getOverlay().add(floating);
+        adapter.notifyDataSetChanged();
+    }
+    private void preview(int pos){
+        int width=Math.max(1,list.getWidth()),height=a.dp(48);
+        int top=Math.max(0,list.getTop()-height-a.dp(4));
+        floating.setText("移至第 "+(pos+1)+" 位   ·   "+source.get(dragged).title);
+        floating.measure(MeasureSpec.makeMeasureSpec(width,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
+        floating.layout(list.getLeft(),top,width+list.getLeft(),top+height);
+        floating.setVisibility(VISIBLE);
+        invalidate();
+    }
+    int point(float y){finger=y;return target();}
     private int target(){
         for(int i=0;i<list.getChildCount();i++){
             View child=list.getChildAt(i);
@@ -69,27 +96,30 @@ final class QueuePanel extends LinearLayout {
             if(pos>=ids.size())break;
             int id=ids.get(pos);
             int y=ids.indexOf(dragged)<pos?child.getBottom():child.getTop();
-            int h=id==dragged?0:a.dp(3);
+            int h=id==dragged?0:a.dp(4);
             y=Math.min(list.getHeight()-h,Math.max(0,y));
             line.setBounds(0,y,list.getWidth(),y+h);
+            preview(pos);
             return id;
         }
         return -1;
     }
-    private void clearDrag(){
+    void clearDrag(){
         list.removeCallbacks(scrollDrag);
         list.getOverlay().remove(line);
-        dragged=-1;source=null;
+        if(floating!=null)getOverlay().remove(floating);
+        floating=null;dragged=-1;source=null;
+        adapter.notifyDataSetChanged();
     }
     private boolean drag(View v,DragEvent e){
         if(e.getLocalState()!=this||dragged<0)return false;
         switch(e.getAction()){
             case DragEvent.ACTION_DRAG_STARTED:
-                line.setBounds(0,0,0,0);list.getOverlay().add(line);return true;
+                return true;
             case DragEvent.ACTION_DRAG_LOCATION:
                 finger=e.getY();target();list.removeCallbacks(scrollDrag);list.postOnAnimation(scrollDrag);return true;
             case DragEvent.ACTION_DRAG_EXITED:
-                list.removeCallbacks(scrollDrag);line.setBounds(0,0,0,0);return true;
+                list.removeCallbacks(scrollDrag);line.setBounds(0,0,0,0);floating.setVisibility(INVISIBLE);return true;
             case DragEvent.ACTION_DROP:
                 finger=e.getY();
                 int to=target();
@@ -111,7 +141,14 @@ final class QueuePanel extends LinearLayout {
             if(box==null){
                 box=new LinearLayout(a);box.setOrientation(VERTICAL);
                 box.setPadding(0,a.dp(11),0,0);
-                box.addView(label(15,MainActivity.INK));
+                LinearLayout body=new LinearLayout(a);body.setOrientation(VERTICAL);
+                body.addView(label(16,MainActivity.INK));
+                TextView flow=label(14,MainActivity.MUTED);flow.setPadding(0,a.dp(8),0,a.dp(3));
+                body.addView(flow);
+                ProgressBar bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
+                bar.setProgressTintList(android.content.res.ColorStateList.valueOf(MainActivity.GREEN));
+                body.addView(bar,new LayoutParams(-1,a.dp(9)));
+                box.addView(body);
                 LinearLayout tools=new LinearLayout(a);tools.setGravity(Gravity.CENTER_VERTICAL);
                 tools.addView(label(13,MainActivity.GREEN),new LayoutParams(0,-2,1));
                 tools.addView(action("暂停"),new LayoutParams(a.dp(52),a.dp(48)));
@@ -127,7 +164,8 @@ final class QueuePanel extends LinearLayout {
                 }
             }
             String row=getItem(i);int at=row.lastIndexOf('\n');
-            ((TextView)box.getChildAt(0)).setText(row.substring(0,at));
+            LinearLayout body=(LinearLayout)box.getChildAt(0);
+            ((TextView)body.getChildAt(0)).setText(row.substring(0,at));
             LinearLayout tools=(LinearLayout)box.getChildAt(box.getChildCount()-1);
             TextView status=(TextView)(box.getChildCount()==3?box.getChildAt(1):tools.getChildAt(0));
             status.setText(row.substring(at+1));
@@ -135,6 +173,14 @@ final class QueuePanel extends LinearLayout {
             int index=ids.get(i);
             LiveQueue<Job.Item> q=shown;
             Job.Item item=q.get(index);
+            TextView flow=(TextView)body.getChildAt(1);
+            ProgressBar bar=(ProgressBar)body.getChildAt(2);
+            boolean show=interactive&&!q.finished(index)&&item.result==0&&(q.started(index)||item.eta.percent>0);
+            flow.setVisibility(show?VISIBLE:GONE);bar.setVisibility(show?VISIBLE:GONE);
+            if(show){
+                bar.setProgress(item.eta.percent);
+                flow.setText(stages(item.eta.percent));
+            }
             Button lang=(Button)tools.getChildAt(3);
             String language=MainActivity.LANGUAGES[Math.max(0,item.language)];
             if(item.language==0&&item.detected!=0)language="智能·"+MainActivity.LANGUAGES[item.detected];
@@ -145,11 +191,17 @@ final class QueuePanel extends LinearLayout {
             View handle=tools.getChildAt(4);
             handle.setVisibility(editable&&!q.finished(index)&&ids.size()>1?VISIBLE:GONE);
             handle.setContentDescription("长按拖动排序 "+item.title);
-            View rowView=box;
+            box.setAlpha(dragged==index?.35f:1f);
             handle.setOnLongClickListener(v->{
                 if(shown!=q||q.finished(index)||q.removed(index))return false;
-                dragged=index;source=q;
-                if(v.startDragAndDrop(null,new View.DragShadowBuilder(rowView),QueuePanel.this,0))return true;
+                beginDrag(index);
+                View.DragShadowBuilder shadow=new View.DragShadowBuilder(){
+                    public void onProvideShadowMetrics(android.graphics.Point size,android.graphics.Point touch){
+                        size.set(2,2);touch.set(1,1);
+                    }
+                    public void onDrawShadow(android.graphics.Canvas canvas){}
+                };
+                if(v.startDragAndDrop(null,shadow,QueuePanel.this,0))return true;
                 clearDrag();return false;
             });
             boolean held=q.paused(index);
@@ -165,6 +217,15 @@ final class QueuePanel extends LinearLayout {
             return box;
         }
     };
+    static CharSequence stages(int pct){
+        String path=Job.subtitles?"翻译 → 生成字幕":Job.sourceOnly?"识别 → 生成字幕":"识别 → 翻译 → 生成字幕";
+        String current=pct>=99?"生成字幕":Job.subtitles||(!Job.sourceOnly&&pct>=55)?"翻译":"识别";
+        android.text.SpannableString s=new android.text.SpannableString(path+"    "+pct+"%");
+        int start=path.indexOf(current);
+        s.setSpan(new android.text.style.ForegroundColorSpan(MainActivity.GREEN),start,start+current.length(),33);
+        s.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),start,start+current.length(),33);
+        return s;
+    }
     TextView label(int size,int color){
         TextView t=new TextView(a);t.setTextSize(size);t.setTextColor(color);return t;
     }
@@ -190,7 +251,7 @@ final class QueuePanel extends LinearLayout {
         boolean running=Job.state==Job.RUN;
         List<Integer> order=q.order();
         int n=q.active();
-        count.setText("队列  "+q.done()+" / "+q.visible());
+        count.setText("队列  ·  已处理 "+q.done()+" / "+q.visible());
         parallel.setText((q.mode()==0?"智能 · ":"")+"并行 "+(n>q.limit()?n+" → "+q.limit():n+"/"+q.limit())+(running?" ▾":""));
         parallel.setEnabled(running&&!Job.cancelled);
         add.setVisibility(running?VISIBLE:GONE);
@@ -206,13 +267,20 @@ final class QueuePanel extends LinearLayout {
             boolean held=q.paused(i)||q.paused();
             String eta=held?"":item.eta.label(android.os.SystemClock.elapsedRealtime());
             String status=item.status;
+            if(q.started(i)&&!held&&item.result==0){
+                if(item.saving||item.eta.percent>=99){status="正在保存";eta="";}
+                else if(status.startsWith("识别")||status.startsWith("翻译成中文"))status="";
+            }
             if(!q.finished(i)&&!item.saving&&item.result==0){
                 if(held){
                     String suffix=status.startsWith("等待")&&status.contains(" · ")?status.substring(status.indexOf(" · ")):"";
                     status=q.started(i)?"暂停中":(q.paused(i)?"已暂停":"随队列继续")+suffix;
                 }
             }
-            String row=(position+1)+".  "+item.title+"\n"+status+(eta.isEmpty()?"":"  ·  "+eta);
+            String row=(position+1)+".  "+item.title+"\n"+status+(eta.isEmpty()?"":(status.isEmpty()?"":"  ·  ")+eta);
+            if(item.eta.percent!=item.displayPercent){
+                item.displayPercent=item.eta.percent;changed=true;
+            }
             if(position>=rows.size()){rows.add(row);ids.add(i);changed=true;}
             else if(!row.equals(rows.get(position))||ids.get(position)!=i){
                 rows.set(position,row);ids.set(position,i);changed=true;

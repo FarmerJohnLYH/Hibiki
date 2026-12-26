@@ -21,6 +21,7 @@ public final class Job extends Service {
         final Uri input,folder;
         final String title,output;
         volatile String status="等待中";
+        int displayPercent=-1;
         volatile int result;
         volatile boolean saving;
         volatile int language=-1,detected;
@@ -30,6 +31,46 @@ public final class Job extends Service {
             this.input=input;this.folder=folder;this.title=title;
             String name=FilesIO.subtitleName(title);
             output=srt?SrtInput.output(name):name;
+        }
+    }
+    static volatile boolean sourceOnly;
+    private static final java.util.concurrent.Executor metadata=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static volatile Context appContext;
+    private static void measure(LiveQueue<Item> q,List<Item> items){
+        Context context=appContext;
+        if(context==null||subtitles)return;
+        metadata.execute(()->{
+            for(Item item:items){
+                if(q!=queue||!q.accepting())return;
+                if(item.eta.duration<=0&&item.result==0)item.eta.duration=FilesIO.duration(context,item.input);
+            }
+        });
+    }
+    static Remaining.Total total(LiveQueue<Item> q,long now){
+        synchronized(q){
+            Remaining.Total result=new Remaining.Total(q.limit());
+            List<Integer> order=q.order();
+            long durations=0;int known=0,samples=0;
+            double cost=0;
+            for(int id:order)if(!q.removed(id)){
+                Remaining eta=q.get(id).eta;
+                if(eta.duration>0){durations+=eta.duration;known++;}
+                if(eta.cost>0){cost+=eta.cost;samples++;}
+            }
+            long typical=known==0?1:durations/known;
+            // Reserve slots for running work before placing waiting videos in queue order.
+            for(int pass=0;pass<2;pass++)for(int id:order){
+                if(q.removed(id)||q.started(id)!=(pass==0))continue;
+                Item item=q.get(id);
+                Remaining eta=item.eta;
+                long duration=eta.duration>0?eta.duration:typical;
+                int pct=q.finished(id)||item.result!=0?100:eta.percent;
+                long left=eta.left(now);
+                double rate=eta.cost>0?eta.cost:samples==0?0:cost/samples;
+                if(left==0&&known>0)left=Math.round(rate*duration*(100-pct)/100);
+                result.add(duration,pct,left,q.paused(id));
+            }
+            return result;
         }
     }
     static volatile LiveQueue<Item> queue;
@@ -127,7 +168,7 @@ public final class Job extends Service {
                 item.result!=0||subtitles||choice==item.language)return false;
             if(store!=null)store.changeLanguage(id,choice);
             item.language=choice;item.detected=0;item.status="等待中";
-            item.eta.stop();q.restart(id);
+            item.eta.reset();q.restart(id);
         }
         wake(c);
         return true;
@@ -155,6 +196,7 @@ public final class Job extends Service {
             if(!q.accepting())return -1;
             if(store!=null&&!fresh.isEmpty())store.append(q.size(),fresh);
             if(!q.append(fresh))return -1;
+            if(store!=null)measure(q,fresh);
             return fresh.size();
         }
     }
@@ -223,7 +265,7 @@ public final class Job extends Service {
             long duration=i.getLongExtra(DURATION,-1);
             ArrayList<Uri> folders=i.getParcelableArrayListExtra("folders");
             singleFolder=i.getParcelableExtra("singleFolder");
-            subtitles=srtInput;
+            subtitles=srtInput;sourceOnly=original;appContext=getApplicationContext();
             if(i.getBooleanExtra("wake",false)){
                 if(queue==null||store==null)throw new IOException();
                 worker=new Thread(this::batch,"subtitle-continue");
@@ -248,6 +290,7 @@ public final class Job extends Service {
                 store.begin((automatic?1:0)|(original?2:0)|(srtInput?4:0)|(english?8:0),queue.snapshot());
                 worker=new Thread(this::batch,"subtitle-queue");
             }
+            if(queue!=null&&!i.getBooleanExtra("wake",false))measure(queue,queue.snapshot());
             worker.start();
         }catch(Throwable e){if(store!=null){store.close();store=null;}worker=null;fail("无法启动后台处理，请回到应用重试。");stopSelf();}
         return START_NOT_STICKY;
@@ -265,7 +308,10 @@ public final class Job extends Service {
             LiveQueue<Item> q=queue;
             q.get(slot.get()-1).status=s;
             s="第 "+q.ordinal(slot.get()-1)+" 个 · "+s;
-            if(q.visible()>1)n=100*q.done()/q.visible();
+            Remaining eta=q.get(slot.get()-1).eta;
+            if(n>=0)eta.percent=Math.max(eta.percent,srtInput?Math.max(0,(n-55)*99/44):n);
+            n=eta.percent;
+            if(q.visible()>1&&SystemClock.elapsedRealtime()-lastNotify>3000)n=total(q,SystemClock.elapsedRealtime()).percent();
         }
         msg=s;progress=n;
         long t=SystemClock.elapsedRealtime();
@@ -329,12 +375,14 @@ public final class Job extends Service {
                         Remaining eta=estimate();
                         if(eta!=null){
                             Double mt=timing.get(sample("mt",english));
-                            long tail=original?0:mt==null?-1:Math.round(mt*duration);
+                            double rate=elapsed/(double)Math.max(1,position-offset/16);
+                            double translation=original?0:mt==null?rate*43/55:mt;
+                            eta.cost=rate+translation;
+                            long tail=1000+Math.round(translation*duration);
                             eta.update(now,elapsed,position-offset/16,duration-offset/16,tail);
                         }
                         int weight=original?99:55;
-                        report("识别"+language+" · "+clock(position)+(duration>0?" / "+clock(duration):"")+
-                            Rates.speed(position-offset/16,elapsed),duration>0?(int)Math.min(weight,weight*position/duration):-1);
+                        report("识别"+language+" · "+clock(position)+(duration>0?" / "+clock(duration):""),duration>0?(int)Math.min(weight,weight*position/duration):-1);
                     };
                     step.window(0);
                     List<Cue> part=english?en.recognize(input,total/16,step):asr.recognize(input,total/16,step);
@@ -382,7 +430,7 @@ public final class Job extends Service {
                     if(id>=0)queue.checkpoint();
                     if(external&&id>=0&&queue.excess())throw new YieldModel();
                     if(!external)boundary();
-                    report("翻译成中文  ·  "+(done+1)+" / "+jp.size()+Rates.speed(done==resumed?0:jp.get(done-1).endMs-jp.get(resumed).startMs,elapsed(began)),55+43*done/jp.size());
+                    report("翻译成中文  ·  "+(done+1)+" / "+jp.size(),55+43*done/jp.size());
                     check();
                     String source=english?a.text:Phrases.forTranslation(a.text);
                     String s=cache.get(source);
@@ -395,7 +443,9 @@ public final class Job extends Service {
                     translated+=a.text.length();
                     if(eta!=null&&done-resumed>=2){
                         long now=SystemClock.elapsedRealtime();
-                        eta.update(now,elapsed(began),translated,characters,0);
+                        eta.update(now,elapsed(began),translated,characters,1000);
+                        if(eta.duration>0&&translated>0&&resumed==0)
+                            eta.cost=elapsed(began)*(double)characters/translated/eta.duration*(srtInput?1:98.0/43);
                         if(resumed==0&&done==jp.size()&&span>=30000&&done>=8)
                             timing.put(sample("mt",english),(now-began)/(double)span);
                     }
@@ -424,12 +474,14 @@ public final class Job extends Service {
             boolean english=saved.english!=null?saved.english:choice==0?AutoLanguage.english(this,u,this.english):choice==2;
             if(id>=0)synchronized(queue){queue.checkpoint();queue.get(id).detected=english?2:1;}
             if(id>=0&&saved.stamp==null)store.identify(id,english,identity);
-            long startedAt=SystemClock.elapsedRealtime();
+
             if(!srtInput&&duration<=0)duration=FilesIO.duration(this,u);
-            report("正在读取音轨",-1);
+            if(id>=0&&duration>0)estimate().duration=duration;
+            report(srtInput?"正在读取字幕":"正在读取音轨",-1);
             List<Cue> jp=srtInput?SrtInput.read(getContentResolver().openInputStream(u)):recognize(u,duration,english);
             check();
             if(jp.isEmpty())throw new IOException("没有识别到对白，请检查所选语言和音轨。");
+            if(id>=0&&srtInput)estimate().duration=Math.max(1,jp.get(jp.size()-1).endMs);
             List<Cue> zh;
             boolean fallback=false;
             if(estimate()!=null)estimate().start();
@@ -465,8 +517,7 @@ public final class Job extends Service {
             if(unresolved!=0)finalMsg=unresolved+" 条字幕含未译原文，已标记 "+marker.charAt(1)+"。"+finalMsg;
             if(fallback)finalMsg="本次已改用内置模型。"+finalMsg;
             Origins.record(this,text,(english?"英语 · ":"日语 · ")+(original?"原文":Models.active(this)&&!fallback?externalId:"默认 Hy-MT3"));
-            long media=srtInput?jp.get(jp.size()-1).endMs-jp.get(0).startMs:duration;
-            return new Result(text,finalMsg+(media>0?"平均":"")+Rates.speed(media,SystemClock.elapsedRealtime()-startedAt)+"  ");
+            return new Result(text,finalMsg);
     }
 
     private Uri readable(Item item)throws IOException{
@@ -492,7 +543,7 @@ public final class Job extends Service {
             String existing=Origins.existing(this,item.folder,item.output);
             if(existing!=null)synchronized(queue){queue.checkpoint();item.status="已存在 · "+existing;item.result=2;return;}
             boundary();
-            Result result=generate(readable(item),0);
+            Result result=generate(readable(item),item.eta.duration);
             synchronized(saveLock){
                 check();
                 synchronized(queue){queue.checkpoint();item.saving=true;}
