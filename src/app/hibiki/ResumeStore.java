@@ -72,7 +72,7 @@ final class ResumeStore {
             while(cur.moveToNext()){
                 Job.Item it=new Job.Item(Uri.parse(cur.getString(0)),Uri.parse(cur.getString(1)),cur.getString(2),srt);
                 it.result=cur.getInt(3);
-                if(it.result!=0)it.status=cur.getString(4);
+                if(it.result!=0||cur.getString(4).startsWith("失败"))it.status=cur.getString(4);
                 else if(cur.getInt(6)>0)it.status="等待续译 · "+cur.getInt(6)+" 条已译";
                 else if(cur.getLong(5)>0)it.status="等待继续 · "+Job.clock(cur.getLong(5)/16);
                 list.add(it);
@@ -88,6 +88,18 @@ final class ResumeStore {
             }
         }
         return "等待中";
+    }
+    void failed(int id,String reason){
+        write(()->{
+            pause(id,true);
+            db.execSQL("UPDATE task SET status=? WHERE id=?",new Object[]{reason,id});
+        });
+    }
+    void retry(int id){
+        write(()->{
+            pause(id,false);
+            db.execSQL("UPDATE task SET status='' WHERE id=?",new Object[]{id});
+        });
     }
     void pause(int id,boolean value){
         if(value)db.execSQL("INSERT OR IGNORE INTO paused VALUES(?)",new Object[]{id});

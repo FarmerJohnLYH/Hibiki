@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.hibiki" android:versionCode="24" android:versionName="1.2.7">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.hibiki" android:versionCode="25" android:versionName="1.3.0">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
@@ -19,6 +19,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="video/*"/>
                 <data android:mimeType="audio/*"/>
+                <data android:mimeType="application/x-matroska"/>
             </intent-filter>
         </activity>
         <service android:name=".ModelService" android:isolatedProcess="true" android:process=":external" android:exported="false"/>

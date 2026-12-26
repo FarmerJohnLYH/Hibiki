@@ -1,6 +1,11 @@
 # 离线视频字幕
 
-[下载 1.2.7 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.2.7/Hibiki-1.2.7.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.3.0 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.0/Hibiki-1.3.0.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+
+- 失败任务会单独暂停，其他视频继续。解决原因后点「重试」，保留已经提交的识别分段和已译字幕。单文件已有成品但写入失败时保留「另存为」。
+- 首页或队列可导入视频文件夹，递归扫描子目录，每批最多 100 个。按各自目录跳过同名 SRT 和输出重名项，处理后可再次扫描。
+- 已有字幕点「调轴」，也可从设置选择 UTF-8 SRT。输入提前或延后的秒数，精确到毫秒，另存为 .shifted.srt。早于零点的部分截去，完全在零点前的字幕省略。原字幕保持不变，播放时手动加载副本。
+- 从文件管理器或播放器分享一个或多个本地视频。正在处理视频时自动追加并去重，空闲时进入确认页。首次写入仍需授权源目录。
 
 短按队列中带下划线的视频文件名播放，优先 MX Player Pro、MX Player，其次系统播放器。若已存在同名 SRT，一并请求加载，实际显示取决于播放器。长按文件名仍可拖动。
 

@@ -32,6 +32,43 @@ final class SrtInput {
             return items;
         }
     }
+    // Rewrite only the timing line. Preserve multiline text, punctuation and cue numbers.
+    static String shift(InputStream input,long delta)throws IOException{
+        if(input==null||delta==0||delta>359999999||delta< -359999999)throw new IOException("请输入有效偏移量");
+        StringBuilder out=new StringBuilder();
+        int state=0,kept=0,left=4000000;
+        boolean keep=false;
+        String number="";
+        try(BufferedReader in=new BufferedReader(new InputStreamReader(input,java.nio.charset.StandardCharsets.UTF_8.newDecoder()))){
+            for(String line;(line=in.readLine())!=null;){
+                if((left-=line.length()+1)<0)throw new IOException("字幕文件过大");
+                if(state==0){
+                    if(line.trim().isEmpty())continue;
+                    number=line.replace("\ufeff","").trim();
+                    if(!number.matches("[0-9]+"))throw new IOException("请选择标准 UTF-8 SRT 字幕");
+                    state=1;
+                }else if(state==1){
+                    Matcher m=RANGE.matcher(line.trim());
+                    if(!m.matches()||ms(m,5)<=ms(m,1))throw new IOException("字幕时间异常");
+                    long start=Math.max(0,ms(m,1)+delta),end=ms(m,5)+delta;
+                    keep=end>0;
+                    if(keep){
+                        if(kept++>0)out.append("\r\n");
+                        out.append(number).append("\r\n").append(time(start)).append(" --> ").append(time(end)).append("\r\n");
+                    }
+                    state=2;
+                }else if(line.trim().isEmpty()){
+                    if(state==2)throw new IOException("字幕正文为空");
+                    state=0;
+                }else{
+                    if(keep)out.append(line).append("\r\n");
+                    state=3;
+                }
+            }
+        }
+        if(state==1||state==2||kept==0)throw new IOException("调整后没有完整字幕，请检查偏移量");
+        return out.toString();
+    }
     static String output(String srt){return srt.substring(0,srt.length()-4)+".zh.srt";}
     static String write(List<Cue> items){
         StringBuilder out=new StringBuilder();

@@ -74,6 +74,13 @@ public class QueueScreenTest {
                 root.draw(new Canvas(bmp));
                 try(OutputStream out=new FileOutputStream("tmp/Drag.png")){assertTrue(bmp.compress(Bitmap.CompressFormat.PNG,100,out));}
                 panel.clearDrag();
+                q.get(2).result=1;q.markDone(2);q.get(2).status="已保存到源目录";
+                q.get(4).status="失败 · 文件暂时不可读";
+                a.refresh();
+                root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+                root.layout(0,0,w,h);
+                root.draw(new Canvas(bmp));
+                try(OutputStream out=new FileOutputStream("tmp/Actions.png")){assertTrue(bmp.compress(Bitmap.CompressFormat.PNG,100,out));}
                 System.out.println("Screen "+w+" x "+h+" CJK "+a.title.getPaint().hasGlyph("离"));
             }finally{end.countDown();thread.join(2000);Job.reset();}
         }

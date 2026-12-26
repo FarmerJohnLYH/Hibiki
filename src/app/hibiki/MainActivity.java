@@ -219,7 +219,10 @@ public final class MainActivity extends Activity {
         description.setOnClickListener(v->chooseLanguage());
         bar=add(new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal),20,12);bar.setMax(100);
         bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
-        primary=button(true);secondary=button(false);hint=label(14,MUTED,13);
+        primary=button(true);
+        folderButton=button(false);folderButton.setText("导入视频文件夹");folderButton.setTextSize(15);
+        folderButton.setOnClickListener(v->pick(FOLDER));
+        secondary=button(false);hint=label(14,MUTED,13);
         Models.clean(this);
         model=button(false);model.setTextSize(14);model.setOnClickListener(v->options());
         primary.setOnClickListener(v->{
@@ -240,13 +243,14 @@ public final class MainActivity extends Activity {
         if(!Job.recover(this))Draft.restore(this);
         if(state==null)receive(getIntent());
         else{
+            pendingOffset=state.getString("offsetFile");
             Uri saved=state.getParcelable("selected");
             batch=state.getParcelableArrayList("batch");lanes=state.getInt("lanes",1);
             if(valid(saved)&&state.getBoolean("appending")){
                 appending=true;selected=saved;resumePlan=state.getBoolean("resumePlan");
             }else if(valid(saved)&&Job.state!=Job.READY&&Job.state!=Job.RUN&&Job.state!=Job.WRITING)
                 select(saved,state.getString("display"),state.getLong("length"),batch,lanes);
-            if(selected!=null){parents=state.getStringArray("parents");targets=state.getParcelableArrayList("destinations");}
+            if(selected!=null){parents=state.getStringArray("parents");targets=state.getParcelableArrayList("destinations");titles=state.getStringArrayList("selectedTitles");}
         }
     }
     private int playbackTicket;
@@ -269,24 +273,155 @@ public final class MainActivity extends Activity {
     void say(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);receive(i);}
     void receive(Intent i){
-        if(i==null)return;
+        if(i==null||(!Intent.ACTION_SEND.equals(i.getAction())&&!Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())))return;
+        if(appending||planning||Job.state==Job.READY||(busy()&&Job.state!=Job.RUN)){
+            say("请先完成当前操作");return;
+        }
+        if(Job.state==Job.RUN&&Job.subtitles){say("当前队列正在处理 SRT");return;}
         try{
+            java.util.LinkedHashSet<Uri> files=new java.util.LinkedHashSet<>();
             if(Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())){
-                java.util.ArrayList<Uri> items=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
-                if(items!=null&&!items.isEmpty()){
-                    ClipData clips=ClipData.newRawUri("video",items.get(0));
-                    for(int k=1;k<items.size();k++)clips.addItem(new ClipData.Item(items.get(k)));
-                    i.setClipData(clips);
-                }
-                onActivityResult(OPEN,RESULT_OK,i);return;
+                java.util.ArrayList<Uri> shared=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if(shared!=null)for(Uri file:shared)if(valid(file))files.add(file);
+            }else{
+                Uri file=i.getParcelableExtra(Intent.EXTRA_STREAM);
+                if(valid(file))files.add(file);
             }
-            if(!Intent.ACTION_SEND.equals(i.getAction()))return;
-            Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);
-            if(u==null&&i.getClipData()!=null)u=i.getClipData().getItemAt(0).getUri();
-            if(!valid(u)){say("请分享本地视频，或直接选择视频。");return;}
-            if(Job.state==Job.READY||busy()){say("请先完成当前任务。");return;}
-            select(u,null,0);
+            ClipData clips=i.getClipData();
+            for(int n=0;clips!=null&&n<clips.getItemCount();n++){
+                Uri file=clips.getItemAt(n).getUri();
+                if(valid(file))files.add(file);
+            }
+            if(files.isEmpty()&&valid(i.getData()))files.add(i.getData());
+            if(files.isEmpty()){say("请分享本地视频文件");return;}
+            if(files.size()>100){say("每批最多 100 个文件");return;}
+            boolean more=Job.state==Job.RUN;
+            if(!more)videoMode();
+            ClipData media=null;
+            for(Uri file:files){
+                if(media==null)media=ClipData.newRawUri("video",file);
+                else media.addItem(new ClipData.Item(file));
+            }
+            Intent request=new Intent();request.setClipData(media);
+            onActivityResult(more?MORE:selected!=null?ADD:OPEN,RESULT_OK,request);
         }catch(Exception e){say("无法读取分享的文件，请直接选择视频。");}
+    }
+    static final int FOLDER=14,OFFSET_INPUT=15,OFFSET_OUTPUT=16;
+    Button folderButton;
+    private String pendingOffset;
+    private void videoMode(){
+        if(mode==2){
+            if(selected!=null)clearSelection();
+            mode=0;english=defaultLanguage()==2;
+            getSharedPreferences(PREFS,0).edit().putInt("mode",0).putBoolean(ENGLISH,english).apply();
+        }
+    }
+    private void importTree(Uri tree){
+        if(!DocumentsContract.isTreeUri(tree))return;
+        FilesIO.remember(this,tree);
+        boolean authorized=false;
+        for(UriPermission p:getContentResolver().getPersistedUriPermissions())
+            if(tree.equals(p.getUri())&&p.isReadPermission()&&p.isWritePermission())authorized=true;
+        if(!authorized){say("请允许文件夹的持久读写权限");return;}
+        int token=revision;
+        boolean more=Job.state==Job.RUN;
+        say("正在扫描视频和同名字幕");
+        metadata.execute(()->{
+            FolderVideos found;
+            try{found=FolderVideos.scan(getApplicationContext(),tree);}
+            catch(Exception e){main.post(()->say("无法扫描，请检查文件夹权限"));return;}
+            main.post(()->{
+                if(isDestroyed()||isFinishing()||token!=revision||Job.state==Job.READY)return;
+                String summary="找到 "+found.videos.size()+" 个视频，跳过 "+found.skipped+" 个同名字幕或重复任务";
+                if(found.more)summary+="。本批最多 100 个，处理后可再次导入";
+                if(found.unreadable>0)summary+="。"+found.unreadable+" 个目录不可读";
+                say(summary);
+                if(found.videos.isEmpty())return;
+                if(more&&Job.state==Job.RUN&&!Job.subtitles){
+                    java.util.ArrayList<Job.Item> files=new java.util.ArrayList<>();
+                    for(int n=0;n<found.names.size();n++)
+                        files.add(new Job.Item(found.videos.get(n),found.folders.get(n),found.names.get(n),false).language(defaultLanguage()));
+                    try{
+                        int count=Job.append(files);
+                        if(count>=0){Job.wake(this);say("已添加 "+count+" 个视频");refresh();return;}
+                    }catch(RuntimeException e){say("无法保存队列，请检查存储空间");return;}
+                }
+                if(busy()){say("队列状态已变化，请再次导入");return;}
+                videoMode();
+                select(found.videos.get(0),found.names.get(0),0,found.videos.size()>1?found.videos:null,preferred());
+                targets=found.folders;titles=found.names;
+            });
+        });
+    }
+    void offset(Job.Item item){
+        metadata.execute(()->{
+            Uri source;
+            try{source=Playback.subtitle(this,item);}catch(Exception e){source=null;}
+            Uri file=source;
+            main.post(()->{
+                if(!started||isDestroyed())return;
+                if(file==null)say("未找到字幕，请检查文件及授权");
+                else offsetDialog(file,item.output);
+            });
+        });
+    }
+    private void offsetDialog(Uri input,String name){
+        EditText seconds=new EditText(this);
+        seconds.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        seconds.setFilters(new InputFilter[]{new InputFilter.LengthFilter(10)});
+        seconds.setHint("秒，例如 0.5");seconds.setSingleLine();
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24),dp(6),dp(24),0);
+        RadioGroup direction=new RadioGroup(this);direction.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton early=new RadioButton(this),late=new RadioButton(this);
+        early.setText("提前");late.setText("延后");direction.addView(early);direction.addView(late);
+        early.setChecked(true);
+        box.addView(direction);box.addView(seconds);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("调整字幕时间")
+            .setMessage("提前到零点以前的部分会截去，原文件不变。")
+            .setView(box).setNegativeButton("取消",null).setPositiveButton("另存副本",null).create();
+        dialog.show();
+        dialog.getButton(-1).setOnClickListener(v->{
+            long ms;
+            try{
+                ms=new java.math.BigDecimal(seconds.getText().toString().trim().replace(',','.')).movePointRight(3).longValueExact();
+                if(ms<=0||ms>359999999)throw new ArithmeticException();
+            }catch(RuntimeException e){seconds.setError("输入正秒数，最多三位小数");return;}
+            dialog.dismiss();
+            long delta=early.isChecked()?-ms:ms;
+            metadata.execute(()->{
+                try{
+                    String shifted=SrtInput.shift(getContentResolver().openInputStream(input),delta);
+                    java.io.File temp=java.io.File.createTempFile("offset-",".srt",getCacheDir());
+                    try(java.io.FileOutputStream out=new java.io.FileOutputStream(temp)){
+                        out.write(shifted.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    main.post(()->{
+                        if(!started||isDestroyed()){temp.delete();return;}
+                        pendingOffset=temp.getName();
+                        String suggestion=FilesIO.subtitleName(name).replaceFirst("(?i)\\.srt$","")+".shifted.srt";
+                        try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE).setType("application/x-subrip")
+                            .putExtra(Intent.EXTRA_TITLE,suggestion),OFFSET_OUTPUT);}
+                        catch(Exception e){temp.delete();pendingOffset=null;say("无法打开系统保存窗口");}
+                    });
+                }catch(Exception e){main.post(()->say("无法调整，请检查 UTF-8 SRT 和偏移量"));}
+            });
+        });
+    }
+    private void saveOffset(Uri target){
+        if(pendingOffset==null)return;
+        java.io.File temp=new java.io.File(getCacheDir(),pendingOffset);pendingOffset=null;
+        metadata.execute(()->{
+            try{
+                if(target==null)return;
+                try(java.io.OutputStream out=getContentResolver().openOutputStream(target,"wt")){
+                    java.nio.file.Files.copy(temp.toPath(),out);
+                }
+                main.post(()->say("已保存调轴字幕"));
+            }catch(Exception e){main.post(()->say("保存失败，请检查目录权限和剩余空间"));}
+            finally{temp.delete();}
+        });
     }
     boolean valid(Uri u){return u!=null&&"content".equals(u.getScheme())&&!TextUtils.isEmpty(u.getAuthority());}
     void download(int index){
@@ -297,11 +432,12 @@ public final class MainActivity extends Activity {
         if(Job.state==Job.RUN){defaultDialog();return;}
         if(busy()||Job.state==Job.READY)return;
         boolean active=Models.active(this);
-        String[] items={"日语识别 · ASR-ja.zip","英语识别 · ASR-en.zip","翻译 · Hy-MT3.gguf","自带翻译模型 · GGUF","默认语言 · "+LANGUAGES[defaultLanguage()]};
+        String[] items={"日语识别 · ASR-ja.zip","英语识别 · ASR-en.zip","翻译 · Hy-MT3.gguf","自带翻译模型 · GGUF","默认语言 · "+LANGUAGES[defaultLanguage()],"调整 SRT 时间"};
         for(int i=0;i<3;i++)items[i]+=HaasFiles.pack(i).ready(this)?"  ✓":"";
         if(active)items[3]+="  ✓";
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("设置")
             .setItems(items,(d,i)->{
+                if(i==5){pick(OFFSET_INPUT);return;}
                 if(i==4){defaultDialog();return;}
                 if(i==3||HaasFiles.pack(i).ready(this)){pick(i==3?MODEL:5+i);return;}
                 new AlertDialog.Builder(this).setTitle(items[i])
@@ -317,6 +453,7 @@ public final class MainActivity extends Activity {
     boolean busy(){return Models.worker!=null||Job.worker!=null||Job.state==Job.RUN||Job.state==Job.WRITING;}
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
+        state.putString("offsetFile",pendingOffset);state.putStringArrayList("selectedTitles",titles);
         if(selected!=null){
             state.putBoolean("resumePlan",planning||resumePlan);state.putBoolean("appending",appending);state.putParcelable("selected",selected);
             state.putStringArray("parents",parents);state.putParcelableArrayList("destinations",targets);
@@ -384,7 +521,7 @@ public final class MainActivity extends Activity {
         if(needed()>=0){
             say("请下载或手动导入所需模型。");options();return;
         }
-        plan();
+        if(targets!=null&&titles!=null&&!targets.contains(null))launch();else plan();
     }
     private void launch(){
         Uri u=selected;
@@ -430,13 +567,14 @@ public final class MainActivity extends Activity {
         refresh();
     }
     void pick(int kind){
-        if((busy()&&kind!=MORE&&!(kind==GRANT&&appending))||((kind==OPEN||(kind>=MODEL&&kind<OUTPUT))&&Job.state==Job.READY))return;
+        if((busy()&&kind!=MORE&&kind!=FOLDER&&!(kind==GRANT&&appending))||((kind==OPEN||(kind>=MODEL&&kind<OUTPUT))&&Job.state==Job.READY))return;
         Intent i;
         if((kind>=MODEL&&kind<OUTPUT))i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         else if(kind==OPEN||kind==ADD||kind==MORE)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,(kind==MORE?Job.subtitles:mode==2)?new String[]{"*/*"}:new String[]{"video/*","audio/*","application/ogg","application/x-matroska"});
-        else if(kind==TREE||kind==OUTPUT||kind==GRANT||kind==AUTHORIZE)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        else if(kind==OFFSET_INPUT)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        else if(kind==FOLDER||kind==TREE||kind==OUTPUT||kind==GRANT||kind==AUTHORIZE)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
                           Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
         else i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -455,11 +593,17 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int kind,int result,Intent data){
         super.onActivityResult(kind,result,data);
+        if(kind==OFFSET_OUTPUT){saveOffset(result==RESULT_OK&&data!=null?data.getData():null);return;}
+        if((kind==FOLDER||kind==OFFSET_INPUT)&&result==RESULT_OK&&data!=null&&valid(data.getData())){
+            if(kind==FOLDER)importTree(data.getData());
+            else offsetDialog(data.getData(),FilesIO.displayName(this,data.getData()));
+            return;
+        }
         if(result!=RESULT_OK||data==null){
             if(kind==GRANT&&appending){clearSelection();refresh();}
             return;
         }
-        if(busy()&&kind!=MORE&&!(kind==GRANT&&appending))return;
+        if(busy()&&kind!=MORE&&kind!=FOLDER&&!(kind==GRANT&&appending))return;
         if(kind==OPEN||kind==ADD||kind==MORE){
             if(Job.state==Job.READY)return;
             ClipData clips=data.getClipData();
@@ -558,6 +702,7 @@ public final class MainActivity extends Activity {
         if(!appending&&selected!=null&&(Job.state==Job.RUN||Job.state==Job.READY||Job.state==Job.WRITING))clearSelection();
         boolean checking=!appending&&selected!=null&&importing==null;
         queuePanel.render(!checking&&importing==null&&(Job.state==Job.RUN||Job.state==Job.SAVED));
+        folderButton.setVisibility(importing==null&&!checking&&(Job.state==Job.IDLE||Job.state==Job.SAVED||Job.state==Job.ERROR)?View.VISIBLE:View.GONE);
         panel.setVisibility(checking?View.GONE:View.VISIBLE);
         if(review!=null)review.setVisibility(checking?View.VISIBLE:View.GONE);
         if(importing!=null){
@@ -627,8 +772,10 @@ public final class MainActivity extends Activity {
             primary.setEnabled(q!=null&&q.accepting()&&q.visible()>0);
             if(q!=null)synchronized(q){
                 boolean paused=q.paused();
+                boolean failed=false;
+                if(q.idle())for(int id:q.order())if(!q.removed(id)&&q.get(id).status.startsWith("失败")){failed=true;break;}
                 primary.setText(paused?"继续队列":"暂停队列");
-                title.setText(paused?(q.active()>0?"正在暂停":"队列已暂停"):q.idle()?"任务已暂停":"生成字幕中");
+                title.setText(paused?(q.active()>0?"正在暂停":"队列已暂停"):failed?"有任务待重试":q.idle()?"任务已暂停":"生成字幕中");
                 description.setText("已处理 "+q.done()+" / "+q.visible()+" · 并行 "+q.active());
                 Remaining.Total total=Job.total(q,SystemClock.elapsedRealtime());
                 bar.setIndeterminate(false);bar.setProgress(total.percent());
@@ -638,6 +785,7 @@ public final class MainActivity extends Activity {
                     info=total.held==0?"":"预计时间不含 "+total.held+" 个暂停任务";
                 }
                 if(paused)info="继续时保留单独暂停的任务";
+                else if(failed)info="解决问题后点任务旁的「重试」";
                 else if(q.idle())info="点视频旁的「继续」恢复处理";
             }
             if(Job.cancelled){primary.setEnabled(false);info="正在取消，请稍候";}

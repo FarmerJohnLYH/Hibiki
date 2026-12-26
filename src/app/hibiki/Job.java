@@ -171,7 +171,10 @@ public final class Job extends Service {
                 q.remove(index);
             }else{
                 boolean value=index<0?!q.paused():!q.paused(index);
-                if(store!=null)store.pause(index,value);
+                if(index>=0&&!value&&q.get(index).status.startsWith("失败")){
+                    if(store!=null)store.retry(index);
+                    q.get(index).status="等待重试";
+                }else if(store!=null)store.pause(index,value);
                 if(index<0)q.pause(value);
                 else q.pause(index,value);
             }
@@ -579,13 +582,22 @@ public final class Job extends Service {
             catch(RuntimeException ignored){}
         }
         catch(InterruptedException e){item.status="已取消";}
-        catch(OutOfMemoryError e){item.status="内存不足，请减少并行数";cancel();}
+        catch(OutOfMemoryError e){item.status="失败 · 内存不足，请减少并行数";}
         catch(Exception|LinkageError e){
             String reason=e.getMessage();
             item.status=reason!=null&&reason.matches(".*[一-龥].*")?"失败 · "+reason:"失败 · 请检查文件及目录权限";
         }finally{
             item.eta.stop();slot.remove();waited.remove();
-            item.saving=false;
+            synchronized(queue){
+                item.saving=false;
+                if(item.status.startsWith("失败")&&!queue.removed(index)&&!cancelled&&
+                        !(queue.size()==1&&!body.isEmpty())){
+                    try{store.failed(index,item.status);}
+                    catch(RuntimeException error){item.status="失败 · 无法记录状态，请检查存储空间";}
+                    queue.pause(index,true);
+                    queue.restart(index);
+                }
+            }
             if(queue.removed(index)||item.result!=0)try{
                 if(queue.removed(index))store.remove(index);
                 else store.completed(index,item);

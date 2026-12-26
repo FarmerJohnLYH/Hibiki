@@ -7,7 +7,7 @@ import java.util.*;
 final class QueuePanel extends LinearLayout {
     final MainActivity a;
     final TextView count;
-    final Button parallel,add;
+    final Button parallel,add,folder;
     final ListView list;
     final ArrayList<String> rows=new ArrayList<>();
     final ArrayList<Integer> ids=new ArrayList<>();
@@ -251,10 +251,16 @@ final class QueuePanel extends LinearLayout {
                 target.setLongClickable(movable);
             }
             boolean held=q.paused(index);
-            pause.setText(held?"继续":"暂停");
-            pause.setContentDescription((held?"继续 ":"暂停 ")+item.title);
-            pause.setVisibility(interactive&&!q.finished(index)&&item.result==0&&!item.saving?VISIBLE:INVISIBLE);
-            pause.setOnClickListener(v->change(q,index,false));
+            boolean adjust=item.result==1||item.result==2;
+            boolean failed=item.status.startsWith("失败");
+            String action=adjust?"调轴":failed?"重试":held?"继续":"暂停";
+            pause.setText(action);
+            pause.setContentDescription(action+" "+item.title);
+            pause.setVisibility(adjust||interactive&&!q.finished(index)&&!item.saving?VISIBLE:INVISIBLE);
+            pause.setOnClickListener(v->{
+                if(adjust)a.offset(item);
+                else if(!failed||q.paused(index))change(q,index,false);
+            });
             remove.setEnabled(!item.saving);
             remove.setContentDescription("移除 "+item.title);
             remove.setOnClickListener(v->new android.app.AlertDialog.Builder(a).setTitle("移出队列？")
@@ -287,7 +293,11 @@ final class QueuePanel extends LinearLayout {
         header.addView(parallel);addView(header);
         list=new ListView(a);list.setOnDragListener(this::drag);list.setAdapter(adapter);list.setDividerHeight(1);
         addView(list,new LayoutParams(-1,0,1));
-        add=a.action(true);add.setOnClickListener(v->a.pick(MainActivity.MORE));addView(add);
+        LinearLayout footer=new LinearLayout(a);
+        add=a.action(true);add.setOnClickListener(v->a.pick(MainActivity.MORE));
+        footer.addView(add,new LayoutParams(0,-2,1));
+        folder=action("导入文件夹");folder.setOnClickListener(v->a.pick(MainActivity.FOLDER));
+        footer.addView(folder,new LayoutParams(a.dp(110),-1));addView(footer);
         setVisibility(GONE);
     }
     void render(boolean visible){
@@ -302,6 +312,8 @@ final class QueuePanel extends LinearLayout {
         parallel.setEnabled(running&&!Job.cancelled);
         add.setVisibility(running?VISIBLE:GONE);
         add.setEnabled(!Job.cancelled&&!a.appending);
+        folder.setVisibility(running&&!Job.subtitles?VISIBLE:GONE);
+        folder.setEnabled(add.isEnabled());
         add.setText(a.appending?"正在添加…":Job.subtitles?"＋ 添加 SRT":"＋ 添加视频");
         boolean changed=shown!=q||interactive!=running||rows.size()!=q.visible();
         shown=q;interactive=running;
@@ -313,12 +325,12 @@ final class QueuePanel extends LinearLayout {
             boolean held=q.paused(i)||q.paused();
             String eta=held?"":item.eta.label(android.os.SystemClock.elapsedRealtime());
             String status=item.status;
-            if(q.started(i)&&!held&&item.result==0){
+            if(q.started(i)&&!held&&item.result==0&&!status.startsWith("失败")){
                 if(item.saving||item.eta.percent>=99){status="正在保存";eta="";}
                 else if(status.startsWith("识别")||status.startsWith("翻译成中文"))status="";
             }
             if(!q.finished(i)&&!item.saving&&item.result==0){
-                if(held){
+                if(held&&!status.startsWith("失败")){
                     String suffix=status.startsWith("等待")&&status.contains(" · ")?status.substring(status.indexOf(" · ")):"";
                     status=q.started(i)?"暂停中":(q.paused(i)?"已暂停":"随队列继续")+suffix;
                 }

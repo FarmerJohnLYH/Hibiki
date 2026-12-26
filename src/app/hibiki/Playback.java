@@ -40,7 +40,7 @@ final class Playback {
     private static boolean media(String type){
         return type!=null&&(type.startsWith("video/")||type.startsWith("audio/"));
     }
-    private static Uri subtitle(Context context,Job.Item item){
+    static Uri subtitle(Context context,Job.Item item){
         Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(item.folder,FilesIO.directoryId(item.folder));
         try(Cursor rows=context.getContentResolver().query(children,new String[]{"_display_name","document_id"},null,null,null)){
             while(rows!=null&&rows.moveToNext())if(item.output.equalsIgnoreCase(rows.getString(0)))
