@@ -23,7 +23,8 @@ public class QueueScreenTest {
             LiveQueue<Job.Item> q=Job.queue=new LiveQueue<>(2);
             String[] names={"东京街头散步 · 上野到浅草.mp4","The Art of Sound Design.mp4","京都四季 · 秋日庭院纪录片.mkv","英语访谈 · 第三集.mp4","北海道冬日旅行.mp4"};
             for(int i=0;i<names.length;i++){
-                Job.Item it=new Job.Item(FlowTest.doc("primary:Movies/"+names[i]),FlowTest.tree("primary:Movies"),names[i],false).language(i%2+1);
+                Job.Item it=new Job.Item(FlowTest.doc("primary:Movies/"+names[i]),FlowTest.tree("primary:Movies"),names[i],false).language(i==0||i==2?0:i%2+1);
+                if(i==0)it.detected=1;
                 q.append(java.util.Collections.singletonList(it));
             }
             q.pause(4,true);
@@ -54,6 +55,18 @@ public class QueueScreenTest {
                 root.draw(new Canvas(bmp));
                 try(OutputStream out=new FileOutputStream("tmp/Queue.png")){assertTrue(bmp.compress(Bitmap.CompressFormat.PNG,100,out));}
                 QueuePanel panel=a.queuePanel;
+                int[] columns=new int[5];
+                for(int i=0;i<5;i++){
+                    android.widget.LinearLayout row=(android.widget.LinearLayout)panel.list.getChildAt(i);
+                    assertTrue(row.isLongClickable());
+                    android.widget.LinearLayout tools=(android.widget.LinearLayout)row.getChildAt(1);
+                    for(int j=1;j<=4;j++){
+                        View action=tools.getChildAt(j);
+                        assertTrue(action.isLongClickable());
+                        if(i==0)columns[j]=action.getLeft();
+                        assertEquals(columns[j],action.getLeft());
+                    }
+                }
                 panel.beginDrag(3);
                 root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
                 root.layout(0,0,w,h);
