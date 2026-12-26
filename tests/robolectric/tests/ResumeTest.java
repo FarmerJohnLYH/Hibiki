@@ -26,6 +26,55 @@ public class ResumeTest {
         Job.worker=null;Job.reset();Job.cancelled=false;
         ResumeStore db=new ResumeStore(ctx);db.finish();db.close();
     }
+    @Test public void newVersionRestoresCommittedUnitsAndRecentPlaylist(){
+        ResumeStore db=new ResumeStore(ctx);
+        Job.Item first=item("a.mp4").language(1),second=item("b.mp4").language(2);
+        db.begin(1,Arrays.asList(first,second));
+        db.saveOrder(Arrays.asList(1,0));db.pause(-1,true);db.pause(0,true);
+        db.units(0,100000,0,0);
+        db.segment(0,800000,0,Collections.emptyList(),false);
+        db.units(1,50000,1,2);
+        db.cue(1,1,0,new Cue(0,1000,"保存进度"));
+        db.close();Job.reset();
+        db=new ResumeStore(ctx);
+        LiveQueue<Job.Item> restored=new LiveQueue<>(2);
+        restored.append(db.items(false));db.restoreControls(restored);
+        assertEquals(27,restored.get(0).eta.percent);assertEquals(76,restored.get(1).eta.percent);
+        assertTrue(restored.paused());assertTrue(restored.paused(0));
+        assertEquals(Arrays.asList(1,0),restored.order());
+        first.result=1;second.result=2;
+        db.completed(0,first);db.completed(1,second);db.archive();
+        assertTrue(db.cues(1,1).isEmpty());db.close();Job.reset();
+        try(var ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            assertNull(shadowOf(ctrl.get()).getNextStartedService());
+            assertEquals(Job.SAVED,Job.state);assertEquals(2,Job.queue.done());
+            assertEquals(Arrays.asList(1,0),Job.queue.order());
+            Job.control(ctx,Job.queue,0,true);
+            Job.reset();assertTrue(Job.recover(ctrl.get()));
+            assertEquals(1,Job.queue.visible());assertTrue(Job.queue.removed(0));
+            Job.control(ctx,Job.queue,1,true);assertFalse(Job.recover(ctrl.get()));
+        }finally{Job.reset();}
+    }
+    @Test public void upgradeFrom126KeepsCheckpointAndOrder(){
+        ResumeStore old=new ResumeStore(ctx);
+        old.begin(1,Arrays.asList(item("a.mp4").language(2),item("b.mp4").language(1)));
+        old.segment(0,1920000,0,Collections.singletonList(new Cue(0,500,"hello")),false);
+        old.cue(1,1,0,new Cue(0,500,"已翻译"));
+        old.saveOrder(Arrays.asList(1,0));old.pause(1,true);old.close();
+        // Reproduce the schema used before the 1.2.7 upgrade.
+        try(android.database.sqlite.SQLiteDatabase raw=android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(ResumeStore.file(ctx),null)){
+            raw.execSQL("DROP TABLE recent");raw.execSQL("DROP TABLE units");
+        }
+        ResumeStore next=new ResumeStore(ctx);
+        LiveQueue<Job.Item> q=new LiveQueue<>(1);
+        q.append(next.items(false));next.restoreControls(q);
+        assertEquals(1,next.flags());assertEquals(Arrays.asList(1,0),q.order());
+        assertEquals(2,q.get(0).language);assertTrue(q.paused(1));
+        assertEquals(1920000,next.point(0).samples);
+        assertEquals("hello",next.cues(0,0).get(0).text);
+        assertEquals("已翻译",next.cues(1,1).get(0).text);
+        next.finish();next.close();
+    }
     @Test public void journalRestart(){
         ResumeStore db=new ResumeStore(ctx);
         Job.Item a=item("日本語.mp4");

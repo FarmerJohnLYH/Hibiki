@@ -147,7 +147,7 @@ final class QueuePanel extends LinearLayout {
                 LinearLayout heading=new LinearLayout(a);
                 TextView number=label(15,MainActivity.MUTED);
                 heading.addView(number,new LayoutParams(a.dp(32),-2));
-                heading.addView(label(16,MainActivity.INK),new LayoutParams(0,-2,1));
+                heading.addView(label(16,MainActivity.INK),new LayoutParams(-2,-2));
                 body.addView(heading);
                 TextView flow=label(14,MainActivity.MUTED);flow.setPadding(0,a.dp(8),0,a.dp(3));
                 LinearLayout steps=new LinearLayout(a);
@@ -192,7 +192,7 @@ final class QueuePanel extends LinearLayout {
             LinearLayout body=(LinearLayout)box.getChildAt(0);
             LinearLayout heading=(LinearLayout)body.getChildAt(0);
             ((TextView)heading.getChildAt(0)).setText(String.valueOf(i+1));
-            ((TextView)heading.getChildAt(1)).setText(shown.get(ids.get(i)).title);
+            TextView filename=(TextView)heading.getChildAt(1);
             int gutter=a.dp(ids.size()>=100?40:26);
             heading.getChildAt(0).getLayoutParams().width=gutter;
             for(int k=1;k<body.getChildCount();k++)((LayoutParams)body.getChildAt(k).getLayoutParams()).leftMargin=gutter;
@@ -204,6 +204,13 @@ final class QueuePanel extends LinearLayout {
             int index=ids.get(i);
             LiveQueue<Job.Item> q=shown;
             Job.Item item=q.get(index);
+            boolean playable=!Job.subtitles;
+            filename.setText(item.title);
+            int underline=android.graphics.Paint.UNDERLINE_TEXT_FLAG;
+            filename.setPaintFlags((filename.getPaintFlags()&~underline)|(playable?underline:0));
+            filename.setContentDescription(playable?"播放 "+item.title:null);
+            filename.setOnClickListener(playable?v->a.play(q,index):null);
+            filename.setClickable(playable);
             LinearLayout steps=(LinearLayout)body.getChildAt(1);
             TextView flow=(TextView)steps.getChildAt(0);
             ProgressBar bar=(ProgressBar)body.getChildAt(2);
@@ -239,7 +246,7 @@ final class QueuePanel extends LinearLayout {
                 clearDrag();return true;
             };
             // Non-clickable descendants bubble to the row. Buttons still own short taps.
-            for(View target:new View[]{box,handle,pause,remove,lang}){
+            for(View target:new View[]{box,filename,handle,pause,remove,lang}){
                 target.setOnLongClickListener(movable?dragRow:null);
                 target.setLongClickable(movable);
             }

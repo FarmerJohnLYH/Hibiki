@@ -249,6 +249,23 @@ public final class MainActivity extends Activity {
             if(selected!=null){parents=state.getStringArray("parents");targets=state.getParcelableArrayList("destinations");}
         }
     }
+    private int playbackTicket;
+    void play(LiveQueue<Job.Item> queue,int index){
+        if(queue!=Job.queue||queue.removed(index)||Job.subtitles)return;
+        int ticket=++playbackTicket;
+        Job.Item item=queue.get(index);
+        metadata.execute(()->{
+            Intent prepared;
+            try{prepared=Playback.prepare(getApplicationContext(),item);}
+            catch(Exception unavailable){prepared=null;}
+            Intent request=prepared;
+            main.post(()->{
+                if(ticket!=playbackTicket||!started||isFinishing()||isDestroyed()||queue!=Job.queue||queue.removed(index))return;
+                if(request==null)say("无法读取视频，请检查文件和目录授权");
+                else if(!Playback.launch(this,request))say("无法打开视频，请检查播放器和文件权限");
+            });
+        });
+    }
     void say(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);receive(i);}
     void receive(Intent i){
@@ -532,7 +549,7 @@ public final class MainActivity extends Activity {
         super.onStart();started=true;Job.wake(this);refresh();
         if(resumePlan&&selected!=null){resumePlan=false;plan();}
     }
-    @Override protected void onStop(){started=false;main.removeCallbacks(tick);super.onStop();}
+    @Override protected void onStop(){playbackTicket++;started=false;main.removeCallbacks(tick);super.onStop();}
     final Runnable tick=this::refresh;
     void refresh(){
         if(!started)return;

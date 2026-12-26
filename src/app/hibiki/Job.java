@@ -98,8 +98,25 @@ public final class Job extends Service {
         try{
             ResumeStore db=new ResumeStore(a);
             int flags;
-            try{flags=db.flags();}finally{db.close();}
-            if(flags<0)return false;
+            try{
+                flags=db.flags();
+                if(flags<0){
+                    int recent=db.recent();
+                    if(recent<0)return false;
+                    Draft.restore(a);
+                    if(state==READY)return true;
+                    subtitles=(recent&4)!=0;sourceOnly=(recent&2)!=0;
+                    LiveQueue<Item> saved=new LiveQueue<>(a.getSharedPreferences("audio",0).getInt("parallel",0));
+                    saved.append(db.items(subtitles));db.restoreControls(saved);
+                    if(saved.visible()==0)return false;
+                    StringBuilder detail=new StringBuilder();
+                    for(int n:saved.order())if(!saved.removed(n))
+                        detail.append(saved.get(n).title).append("\n").append(saved.get(n).status).append("\n\n");
+                    queue=saved;summary=detail.toString();name="已处理 "+saved.visible()+" 个文件";
+                    msg="最近队列";state=SAVED;
+                    return true;
+                }
+            }finally{db.close();}
             cancelled=false;state=RUN;msg="恢复队列";
             Intent intent=new Intent(a,Job.class).putExtra("restore",true)
                 .putExtra("lanes",a.getSharedPreferences("audio",0).getInt("parallel",0))
@@ -128,7 +145,7 @@ public final class Job extends Service {
             if(ResumeStore.file(c).exists()){
                 ResumeStore journal=new ResumeStore(c);
                 try{
-                    if(journal.flags()>=0){
+                    if(journal.flags()>=0||journal.recent()>=0){
                         if(q.visible()==1)journal.finish();
                         else journal.remove(index);
                     }
@@ -333,6 +350,7 @@ public final class Job extends Service {
         ResumeStore.Point point=id>=0?store.point(id):new ResumeStore.Point();
         final List<Cue> all=id>=0?store.cues(id,0):new ArrayList<>();
         if(point.complete)return english?all:Phrases.join(all);
+        if(id>=0)store.units(id,duration,0,0);
         waited.set(0L);
         long began=SystemClock.elapsedRealtime();
         long offset=point.samples;
@@ -410,6 +428,7 @@ public final class Job extends Service {
             int id=taskId(),kind=external?2:1;
             List<Cue> zh=id<0?new ArrayList<>():store.cues(id,kind);
             int resumed=zh.size();
+            if(id>=0)store.units(id,eta.duration,kind,jp.size());
             if(resumed==jp.size())return zh;
             report(resumed>0?"继续翻译 · "+resumed+" / "+jp.size():"正在加载翻译模型",55+43*resumed/jp.size());
             if(resumed>jp.size())throw new IOException("字幕与断点不匹配");
@@ -520,14 +539,14 @@ public final class Job extends Service {
             return new Result(text,finalMsg);
     }
 
-    private Uri readable(Item item)throws IOException{
-        try(android.os.ParcelFileDescriptor test=getContentResolver().openFileDescriptor(item.input,"r")){
+    static Uri readable(Context context,Item item)throws IOException{
+        try(android.os.ParcelFileDescriptor test=context.getContentResolver().openFileDescriptor(item.input,"r")){
             if(test!=null)return item.input;
         }catch(Exception ignored){}
         String root=FilesIO.directoryId(item.folder);
         Uri children=android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(item.folder,root);
         String[] cols={"_display_name","document_id"};
-        try(android.database.Cursor c=getContentResolver().query(children,cols,null,null,null)){
+        try(android.database.Cursor c=context.getContentResolver().query(children,cols,null,null,null)){
             while(c!=null&&c.moveToNext())if(item.title.equals(c.getString(0)))
                 return android.provider.DocumentsContract.buildDocumentUriUsingTree(item.folder,c.getString(1));
         }
@@ -543,7 +562,7 @@ public final class Job extends Service {
             String existing=Origins.existing(this,item.folder,item.output);
             if(existing!=null)synchronized(queue){queue.checkpoint();item.status="已存在 · "+existing;item.result=2;return;}
             boundary();
-            Result result=generate(readable(item),item.eta.duration);
+            Result result=generate(readable(this,item),item.eta.duration);
             synchronized(saveLock){
                 check();
                 synchronized(queue){queue.checkpoint();item.saving=true;}
@@ -610,7 +629,8 @@ public final class Job extends Service {
             msg=timedOut?"系统限时":cancelled?"队列已停止":"处理结束";
         }
         try{
-            if(!timedOut&&(cancelled||saved+skipped==q.visible()||finish==READY))store.finish();
+            if(q.visible()==0||finish==READY)store.finish();
+            else if(saved+skipped==q.visible())store.archive();
         }catch(RuntimeException error){msg="无法更新队列记录";}
         finally{store.close();store=null;}
         final int target=finish;

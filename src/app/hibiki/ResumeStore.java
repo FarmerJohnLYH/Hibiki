@@ -13,6 +13,8 @@ final class ResumeStore {
     static File file(Context c){return new File(c.getNoBackupFilesDir(),"queue-v1.db");}
     ResumeStore(Context c){
         db=SQLiteDatabase.openOrCreateDatabase(file(c),null);
+        db.execSQL("CREATE TABLE IF NOT EXISTS recent(flags INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS units(id INTEGER PRIMARY KEY,duration INTEGER,kind INTEGER,total INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS priority(id INTEGER PRIMARY KEY,rank_no INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS language(id INTEGER PRIMARY KEY,choice INTEGER,dirty INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS paused(id INTEGER PRIMARY KEY)");
@@ -29,7 +31,24 @@ final class ResumeStore {
         try(Cursor cur=db.rawQuery("SELECT flags FROM session",null)){return cur.moveToFirst()?cur.getInt(0):-1;}
     }
     private void clear(){
+        db.delete("recent",null,null);db.delete("units",null,null);
         db.delete("language",null,null);db.delete("priority",null,null);db.delete("paused",null,null);db.delete("session",null,null);db.delete("cue",null,null);db.delete("task",null,null);
+    }
+    // Keep one completed playlist for playback, without retaining subtitle bodies.
+    void archive(){
+        write(()->{
+            db.delete("recent",null,null);
+            db.execSQL("INSERT INTO recent SELECT flags FROM session");
+            db.delete("session",null,null);
+            db.delete("cue",null,null);
+            db.delete("units",null,null);
+        });
+    }
+    int recent(){
+        try(Cursor c=db.rawQuery("SELECT flags FROM recent",null)){return c.moveToFirst()?c.getInt(0):-1;}
+    }
+    void units(int id,long duration,int kind,int total){
+        db.execSQL("INSERT OR REPLACE INTO units VALUES(?,?,?,?)",new Object[]{id,duration,kind,total});
     }
     void finish(){write(this::clear);}
     void begin(int flags,List<Job.Item> items){
@@ -92,6 +111,7 @@ final class ResumeStore {
                 if(!c.moveToFirst()||c.getInt(0)==0)return;
             }
             db.delete("cue","task=?",args);
+            db.delete("units","id=?",args);
             db.execSQL("UPDATE task SET samples=0,complete=0,en=NULL,stamp=NULL,status='' WHERE id=?",args);
             db.execSQL("UPDATE language SET dirty=0 WHERE id=?",args);
         });
@@ -110,11 +130,27 @@ final class ResumeStore {
         }
         q.reorder(ids);
         int flags=flags();
+        if(flags<0)flags=recent();
+        // Derive progress only from committed segments and cues, never from a live UI percentage.
+        try(Cursor c=db.rawQuery("SELECT task.id,duration,samples,complete,total,"+
+                "(SELECT count(*) FROM cue WHERE cue.task=task.id AND cue.kind=units.kind) "+
+                "FROM task JOIN units ON task.id=units.id WHERE task.result=0",null)){
+            while(c.moveToNext()){
+                Remaining eta=q.get(c.getInt(0)).eta;
+                eta.duration=c.getLong(1);
+                int weight=(flags&2)!=0?99:55;
+                if(c.getInt(4)>0){
+                    int start=(flags&4)!=0?0:55;
+                    eta.percent=start+(int)Math.min(98-start,(98-start)*c.getLong(5)/c.getInt(4));
+                }else if(c.getInt(3)!=0)eta.percent=weight;
+                else if(eta.duration>0)eta.percent=(int)Math.min(weight,weight*(c.getLong(2)/16)/eta.duration);
+            }
+        }
         try(Cursor c=db.rawQuery("SELECT task.id,choice,en,dirty FROM task LEFT JOIN language ON task.id=language.id",null)){
             while(c.moveToNext()){
                 Job.Item item=q.get(c.getInt(0));
                 item.language=c.isNull(1)?((flags&1)!=0?0:(flags&8)!=0?2:1):c.getInt(1);
-                if(c.getInt(3)!=0)item.status="等待中";
+                if(c.getInt(3)!=0){item.status="等待中";item.eta.reset();}
                 else if(!c.isNull(2))item.detected=c.getInt(2)+1;
             }
         }
