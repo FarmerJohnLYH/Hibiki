@@ -87,9 +87,18 @@ uri="content://media/external/audio/media/"+row[1]
 print(adb("shell","am","start","-W","-a","android.intent.action.SEND","-n","app.hibiki/.MainActivity","-t","audio/wav","-d",uri,"--eu","android.intent.extra.STREAM",uri,"--grant-read-uri-permission"))
 visible("jfk.srt")
 visible("生成字幕",True)
+visible("USE THIS FOLDER",True)
+for _ in range(5):
+    matches=[e for e in ui().iter("node") if e.get("text","").lower()=="allow"]
+    if matches:
+        visible(matches[0].get("text"),True)
+        break
+    time.sleep(.4)
+time.sleep(.6)
 adb("shell","input","keyevent","3")
 time.sleep(18)
 adb("shell","am","start","-W","-n","app.hibiki/.MainActivity")
-wait_for("字幕已生成",240)
+wait_for("字幕已保存",80)
+assert "-->" in adb("shell","cat","/sdcard/Music/jfk.srt")
 visible("×")
 print("Offline subtitle generation OK")
