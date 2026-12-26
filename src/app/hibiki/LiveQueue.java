@@ -22,13 +22,47 @@ final class LiveQueue<T> {
         Thread me=Thread.currentThread();
         try{
             while(!stopped&&excess()){
+                checkpoint();
                 parked.add(me);
                 wait();
             }
             if(stopped)throw new InterruptedException();
+            checkpoint();
         }finally{parked.remove(me);}
     }
-    private int next,mode,limit=1;
+    // Stable indices are shared with the journal. Never renumber other tasks on removal.
+    private final BitSet paused=new BitSet(),removed=new BitSet(),finished=new BitSet(),
+        started=new BitSet(),deferred=new BitSet();
+    private final Map<Thread,Integer> owners=new HashMap<>();
+    private boolean suspended;
+    static final class Suspend extends InterruptedException {}
+    synchronized void checkpoint()throws Suspend{
+        Integer i=owners.get(Thread.currentThread());
+        if(i!=null&&(suspended||paused.get(i)||removed.get(i))){
+            deferred.set(i);
+            throw new Suspend();
+        }
+    }
+    synchronized void pause(boolean value){suspended=value;notifyAll();}
+    synchronized void pause(int i,boolean value){paused.set(i,value);notifyAll();}
+    synchronized void remove(int i){
+        removed.set(i);paused.clear(i);finished.clear(i);notifyAll();
+    }
+    synchronized boolean paused(){return suspended;}
+    synchronized boolean paused(int i){return paused.get(i);}
+    synchronized boolean removed(int i){return removed.get(i);}
+    synchronized boolean finished(int i){return finished.get(i);}
+    synchronized boolean started(int i){return started.get(i);}
+    synchronized int visible(){return items.size()-removed.cardinality();}
+    synchronized int ordinal(int i){return i+1-removed.get(0,i).cardinality();}
+    synchronized void markDone(int i){finished.set(i);}
+    private int next(){
+        if(!suspended)for(int i=0;i<items.size();i++)
+            if(!started.get(i)&&!finished.get(i)&&!paused.get(i)&&!removed.get(i))return i;
+        return -1;
+    }
+    synchronized boolean idle(){return running.isEmpty()&&next()<0&&done()<visible()&&!stopped;}
+    private int mode,limit=1;
     private long checkAt;
     private boolean closed,stopped;
     LiveQueue(int mode){setMode(mode);}
@@ -41,7 +75,7 @@ final class LiveQueue<T> {
     synchronized int mode(){return mode;}
     synchronized int limit(){return limit;}
     synchronized int active(){return running.size()-parked.size();}
-    synchronized int done(){return next-running.size();}
+    synchronized int done(){return finished.cardinality();}
     synchronized int size(){return items.size();}
     synchronized T get(int i){return items.get(i);}
     synchronized List<T> snapshot(){return new ArrayList<>(items);}
@@ -63,24 +97,31 @@ final class LiveQueue<T> {
     }
     synchronized void run(Budget budget,Processor<T> work){
         while(true){
-            if((stopped||next==items.size())&&running.isEmpty()){closed=true;return;}
+            if(running.isEmpty()){
+                if(stopped||done()==visible()){closed=true;return;}
+                if(idle())return;
+            }
             long now=System.nanoTime()/1000000;
             if(mode==0&&(checkAt==0||now>=checkAt)){
                 try{limit=Math.max(1,Math.min(4,budget.limit(active())));}
                 catch(RuntimeException ignored){limit=1;}
                 checkAt=now+PERIOD;notifyAll();
             }
-            while(!stopped&&running.size()<limit&&next<items.size()){
-                final int index=next++;
+            while(!stopped&&running.size()<limit&&next()>=0){
+                final int index=next();
+                started.set(index);
                 final T item=items.get(index);
                 Thread t=new Thread(()->{
                     try{work.run(item,index);}
                     finally{synchronized(LiveQueue.this){
-                        running.remove(Thread.currentThread());
+                        running.remove(Thread.currentThread());owners.remove(Thread.currentThread());
+                        started.clear(index);
+                        if(!deferred.get(index)&&!removed.get(index))finished.set(index);
+                        deferred.clear(index);
                         LiveQueue.this.notifyAll();
                     }}
                 },"subtitle-"+(index+1));
-                running.add(t);
+                running.add(t);owners.put(t,index);
                 try{t.start();}catch(Throwable failure){running.remove(t);stop();}
             }
             if(stopped&&running.isEmpty()){closed=true;return;}

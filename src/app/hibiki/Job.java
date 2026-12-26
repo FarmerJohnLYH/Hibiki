@@ -22,6 +22,7 @@ public final class Job extends Service {
         final String title,output;
         volatile String status="等待中";
         volatile int result;
+        volatile boolean saving;
         final Remaining eta=new Remaining();
         Item(Uri input,Uri folder,String title,boolean srt){
             this.input=input;this.folder=folder;this.title=title;
@@ -37,7 +38,9 @@ public final class Job extends Service {
     private long elapsed(long start){return Math.max(1,SystemClock.elapsedRealtime()-start-(waited.get()==null?0:waited.get()));}
     private void boundary()throws InterruptedException{
         int id=taskId();
-        if(id<0||!queue.excess())return;
+        if(id<0)return;
+        queue.checkpoint();
+        if(!queue.excess())return;
         Item item=queue.get(id);
         String before=item.status;
         item.status="已暂停 · "+before;
@@ -63,13 +66,65 @@ public final class Job extends Service {
             return true;
         }catch(Exception e){fail("无法恢复队列，请重新打开应用");return false;}
     }
+    private static volatile boolean standby;
+    static void wake(Context c){
+        LiveQueue<Item> q=queue;
+        if(!standby||q==null||q.idle()||state!=RUN)return;
+        standby=false;
+        try{
+            int flags=store.flags();
+            Intent wake=new Intent(c,Job.class).putExtra("wake",true)
+                .putExtra("auto",(flags&1)!=0).putExtra("original",(flags&2)!=0)
+                .putExtra("srt",(flags&4)!=0).putExtra(ENGLISH,(flags&8)!=0);
+            if(c.startForegroundService(wake)==null)throw new IOException();
+        }catch(Exception e){standby=true;msg="继续失败，请返回前台重试";}
+    }
+    static void control(Context c,LiveQueue<Item> q,int index,boolean remove){
+        if(q==null||queue!=q)return;
+        if(state==SAVED&&remove){
+            if(ResumeStore.file(c).exists()){
+                ResumeStore journal=new ResumeStore(c);
+                try{
+                    if(journal.flags()>=0){
+                        if(q.visible()==1)journal.finish();
+                        else journal.remove(index);
+                    }
+                }finally{journal.close();}
+            }
+            q.remove(index);
+            if(q.visible()==0)reset();
+            else{
+                StringBuilder detail=new StringBuilder();
+                for(int n=0;n<q.size();n++)if(!q.removed(n))
+                    detail.append(q.get(n).title).append("\n").append(q.get(n).status).append("\n\n");
+                summary=detail.toString();name="已处理 "+q.visible()+" 个文件";
+            }
+            return;
+        }
+        if(state!=RUN)return;
+        synchronized(q){
+            if(!q.accepting()||cancelled)return;
+            if(index>=0&&(q.removed(index)||q.get(index).saving))return;
+            if(index>=0&&!remove&&(q.finished(index)||q.get(index).result!=0))return;
+            if(remove){
+                if(store!=null)store.remove(index);
+                q.remove(index);
+            }else{
+                boolean value=index<0?!q.paused():!q.paused(index);
+                if(store!=null)store.pause(index,value);
+                if(index<0)q.pause(value);
+                else q.pause(index,value);
+            }
+        }
+        wake(c);
+    }
     static int append(List<Item> more){
         LiveQueue<Item> q=queue;
         if(q==null||cancelled)return -1;
         synchronized(q){
             Set<String> keys=new HashSet<>();
             List<Item> fresh=new ArrayList<>();
-            for(Item it:q.snapshot())keys.add(key(it));
+            for(int k=0;k<q.size();k++)if(!q.removed(k))keys.add(key(q.get(k)));
             for(Item it:more)if(keys.add(key(it)))fresh.add(it);
             if(!q.accepting())return -1;
             if(store!=null&&!fresh.isEmpty())store.append(q.size(),fresh);
@@ -102,7 +157,7 @@ public final class Job extends Service {
     private volatile boolean timedOut;
     private PowerManager.WakeLock lock;
     static void reset(){
-        queue=null;summary=batchTitle=null;state=IDLE;body=msg=name="";file=null;progress=-1;
+        standby=false;queue=null;summary=batchTitle=null;state=IDLE;body=msg=name="";file=null;progress=-1;
     }
     static void cancel(){
         if(state!=RUN)return;
@@ -123,7 +178,7 @@ public final class Job extends Service {
     }
     @Override public int onStartCommand(Intent i,int flags,int id){
         if(worker!=null)return START_NOT_STICKY;
-        if(i==null||i.getData()==null&&!i.getBooleanExtra("restore",false)){stopSelf();return START_NOT_STICKY;}
+        if(i==null||i.getData()==null&&!i.getBooleanExtra("restore",false)&&!i.getBooleanExtra("wake",false)){stopSelf();return START_NOT_STICKY;}
         try{
             NotificationManager nm=getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"字幕生成",NotificationManager.IMPORTANCE_LOW));
@@ -143,12 +198,15 @@ public final class Job extends Service {
             ArrayList<Uri> folders=i.getParcelableArrayListExtra("folders");
             singleFolder=i.getParcelableExtra("singleFolder");
             subtitles=srtInput;
-            if(i.getBooleanExtra("restore",false)){
+            if(i.getBooleanExtra("wake",false)){
+                if(queue==null||store==null)throw new IOException();
+                worker=new Thread(this::batch,"subtitle-continue");
+            }else if(i.getBooleanExtra("restore",false)){
                 store=new ResumeStore(this);
                 queue=new LiveQueue<>(i.getIntExtra("lanes",0));
                 List<Item> items=store.items(srtInput);
                 if(items.isEmpty())throw new IOException();
-                queue.append(items);file=items.get(0).input;
+                queue.append(items);store.restoreControls(queue);file=items.get(0).input;
                 worker=new Thread(this::batch,"subtitle-resume");
             }else if(folders==null)worker=new Thread(()->runJob(u,display,duration),"subtitle-worker");
             else{
@@ -180,8 +238,8 @@ public final class Job extends Service {
         if(slot.get()!=null){
             LiveQueue<Item> q=queue;
             q.get(slot.get()-1).status=s;
-            s="第 "+slot.get()+" 个 · "+s;
-            if(q.size()>1)n=100*q.done()/q.size();
+            s="第 "+q.ordinal(slot.get()-1)+" 个 · "+s;
+            if(q.visible()>1)n=100*q.done()/q.visible();
         }
         msg=s;progress=n;
         long t=SystemClock.elapsedRealtime();
@@ -295,6 +353,7 @@ public final class Job extends Service {
                 for(int k=resumed;k<jp.size();k++)characters+=jp.get(k).text.length();
                 long span=jp.get(jp.size()-1).endMs-jp.get(0).startMs;
                 for(Cue a:jp.subList(resumed,jp.size())){
+                    if(id>=0)queue.checkpoint();
                     if(external&&id>=0&&queue.excess())throw new YieldModel();
                     if(!external)boundary();
                     report("翻译成中文  ·  "+(done+1)+" / "+jp.size()+Rates.speed(done==resumed?0:jp.get(done-1).endMs-jp.get(resumed).startMs,elapsed(began)),55+43*done/jp.size());
@@ -351,7 +410,7 @@ public final class Job extends Service {
                 try{while(true){
                     boundary();
                     try{synchronized(externalLock){
-                    check();
+                    check();if(id>=0)queue.checkpoint();
                     if(externalId==null)externalId=Origins.external(this);
                     zh=translate(jp,true,english);
                     break;
@@ -406,12 +465,19 @@ public final class Job extends Service {
             Result result=generate(readable(item),0);
             synchronized(saveLock){
                 check();
+                synchronized(queue){queue.checkpoint();item.saving=true;}
+                item.status="正在保存";
                 if(queue.size()==1){body=result.text;name=item.output;Draft.keep(this,name,body);}
                 FilesIO.saveIn(this,item.folder,item.output,result.text);
                 if(!body.isEmpty())Draft.discard(this);
             }
             item.status=result.note+"已保存到源目录";item.result=1;
         }catch(FilesIO.Exists e){item.status="已有字幕，未覆盖";item.result=2;}
+        catch(LiveQueue.Suspend e){
+            item.status="等待继续";
+            if(!queue.removed(index))try{item.status=store.position(index);}
+            catch(RuntimeException ignored){}
+        }
         catch(InterruptedException e){item.status="已取消";}
         catch(OutOfMemoryError e){item.status="内存不足，请减少并行数";cancel();}
         catch(Exception|LinkageError e){
@@ -419,38 +485,56 @@ public final class Job extends Service {
             item.status=reason!=null&&reason.matches(".*[一-龥].*")?"失败 · "+reason:"失败 · 请检查文件及目录权限";
         }finally{
             item.eta.stop();slot.remove();waited.remove();
-            if(item.result!=0)try{store.completed(index,item);}
+            item.saving=false;
+            if(queue.removed(index)||item.result!=0)try{
+                if(queue.removed(index))store.remove(index);
+                else store.completed(index,item);
+            }
             catch(RuntimeException error){android.util.Log.w("Hibiki","Cannot journal output status");}
         }
     }
     private void batch(){
         LiveQueue<Item> q=queue;
         q.run(new LoadBudget(this,!original),this::process);
+        if(q.accepting()){
+            // Paused work has released its models. A visible activity can restart the service.
+            new Handler(Looper.getMainLooper()).post(()->{
+                worker=null;standby=true;msg="已暂停";
+                if(lock!=null&&lock.isHeld())lock.release();
+                stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+                wake(this);
+            });
+            return;
+        }
         int saved=0,skipped=0;
         StringBuilder details=new StringBuilder();
-        for(Item item:q.snapshot()){
+        for(int index=0;index<q.size();index++){
+            if(q.removed(index))continue;
+            Item item=q.get(index);
             if(item.result==1)saved++;
             if(item.result==2)skipped++;
             if(item.status.equals("等待中"))item.status="未处理";
             details.append(item.title).append("\n").append(item.status).append("\n\n");
         }
         int finish=SAVED;
-        if(q.size()==1){
+        if(q.visible()==0){
+            finish=IDLE;body=name=msg="";summary=null;
+        }else if(q.size()==1){
             Item item=q.get(0);name=item.output;msg=item.status;
             if(item.result==2){summary=details.toString();msg="同名字幕已存在，未覆盖";}
             else if(item.result==0)finish=!body.isEmpty()?READY:cancelled?IDLE:ERROR;
         }else{
             summary=details.toString();body="";
-            name="保存 "+saved+" · 跳过 "+skipped+" · 未完成 "+(q.size()-saved-skipped);
+            name="保存 "+saved+" · 跳过 "+skipped+" · 未完成 "+(q.visible()-saved-skipped);
             msg=timedOut?"系统限时":cancelled?"队列已停止":"处理结束";
         }
         try{
-            if(!timedOut&&(cancelled||saved+skipped==q.size()||finish==READY))store.finish();
+            if(!timedOut&&(cancelled||saved+skipped==q.visible()||finish==READY))store.finish();
         }catch(RuntimeException error){msg="无法更新队列记录";}
         finally{store.close();store=null;}
         final int target=finish;
         new Handler(Looper.getMainLooper()).post(()->{
-            worker=null;progress=-1;state=target;
+            worker=null;progress=-1;state=target;if(target==IDLE)reset();
             stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
         });
     }

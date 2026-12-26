@@ -86,3 +86,18 @@ bash run.sh app.hibiki.ResumeTest app.hibiki.LiveQueueTest app.hibiki.JobService
 ```
 
 ResumeTest 关闭并重新打开私有数据库，检查事务回滚、队列追加、已完成任务跳过、语言与字幕恢复。模拟 PCM 音轨从 120.5 秒续读，断言只预读到断点附近、后续样本数与首帧值正确。另用已完成的识别和翻译断点验证不加载模型即可重新生成 SRT。上述测试不能替代平板实机重启及各厂商解码器验证。
+
+## 1.2.2 暂停、继续与移除
+
+在仓库根目录运行调度测试。Android 模拟测试沿用上节 Robolectric 依赖。
+
+```bash
+mkdir -p out/queue
+java -m jdk.compiler/com.sun.tools.javac.Main -d out/queue src/app/hibiki/{LiveQueue,Remaining}.java tests/{PauseTest,QueueTest}.java
+java -cp out/queue app.hibiki.PauseTest
+java -cp out/queue app.hibiki.QueueTest
+cd tests/robolectric
+bash run.sh app.hibiki.PauseControlsTest app.hibiki.ResumeTest app.hibiki.LiveQueueTest app.hibiki.JobServiceTest app.hibiki.CodecRetryTest app.hibiki.AacFallbackTest
+```
+
+PauseTest 连续测试 50 轮单项让位、移除、整队暂停、追加、恢复和并行控制。PauseControlsTest 检查行按钮复用、暂停状态持久化、稳定任务索引、失败任务移除以及暂停期间释放服务与重新启动。

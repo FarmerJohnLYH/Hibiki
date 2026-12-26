@@ -212,7 +212,10 @@ public final class MainActivity extends Activity {
             if(t!=null){Models.cancel();refresh();return;}
             if((Job.state==Job.IDLE||Job.state==Job.SAVED||Job.state==Job.ERROR)&&needed()>=0){download(needed());return;}
             switch(Job.state){
-                case Job.RUN: Job.cancel();refresh();break;
+                case Job.RUN:
+                    try{Job.control(this,Job.queue,-1,false);}
+                    catch(RuntimeException error){say("无法保存暂停状态，请检查存储空间");}
+                    refresh();break;
                 case Job.READY: pick(TREE);break;
                 case Job.IDLE:case Job.SAVED:case Job.ERROR:pick(OPEN);break;
             }
@@ -360,7 +363,7 @@ public final class MainActivity extends Activity {
                 for(int n=0;n<inputs.size();n++)
                     items.add(new Job.Item(inputs.get(n),targets.get(n),titles.get(n),Job.subtitles));
                 int added;
-                try{added=Job.append(items);}catch(RuntimeException e){clearSelection();say("无法保存队列，请检查剩余空间");refresh();return;}
+                try{added=Job.append(items);Job.wake(this);}catch(RuntimeException e){clearSelection();say("无法保存队列，请检查剩余空间");refresh();return;}
                 if(added<0){
                     int token=revision;
                     main.postDelayed(()->{if(appending&&revision==token){if(started)launch();else resumePlan=true;}},100);
@@ -504,7 +507,7 @@ public final class MainActivity extends Activity {
         },"subtitle-save").start();
     }
     @Override protected void onStart(){
-        super.onStart();started=true;refresh();
+        super.onStart();started=true;Job.wake(this);refresh();
         if(resumePlan&&selected!=null){resumePlan=false;plan();}
     }
     @Override protected void onStop(){started=false;main.removeCallbacks(tick);super.onStop();}
@@ -557,7 +560,7 @@ public final class MainActivity extends Activity {
             secondary.setVisibility(s==Job.IDLE||ready||(saved&&!Job.body.isEmpty())?View.VISIBLE:View.GONE);
             secondary.setText(s==Job.IDLE?"预先授权视频目录":ready?"另存为":"另存一份");
             int index=s==Job.IDLE||saved||s==Job.ERROR?needed():-1;
-            primary.setText(index>=0?ModelDownload.button(this,index):ready?"选择保存文件夹":running?"停止队列":mode==2?"选择 SRT（可多选）":s==Job.IDLE?"选择视频（可多选）":"选择其他视频");
+            primary.setText(index>=0?ModelDownload.button(this,index):ready?"选择保存文件夹":running?"暂停队列":mode==2?"选择 SRT（可多选）":s==Job.IDLE?"选择视频（可多选）":"选择其他视频");
             primary.setEnabled(true);
         }
         if(Job.summary!=null&&saved){
@@ -583,7 +586,15 @@ public final class MainActivity extends Activity {
             bar.setIndeterminate(p<0);
             if(p>=0)bar.setProgress(p);
             LiveQueue<Job.Item> q=Job.queue;
-            if(q!=null)synchronized(q){description.setText("已处理 "+q.done()+" / "+q.size()+" · 等待 "+(q.size()-q.done()-q.active()));}
+            primary.setEnabled(q!=null&&q.accepting()&&q.visible()>0);
+            if(q!=null)synchronized(q){
+                boolean paused=q.paused();
+                primary.setText(paused?"继续队列":"暂停队列");
+                title.setText(paused?(q.active()>0?"正在暂停":"队列已暂停"):q.idle()?"任务已暂停":"生成字幕中");
+                description.setText("已处理 "+q.done()+" / "+q.visible()+" · 并行 "+q.active());
+                if(paused)info="继续时保留单独暂停的任务";
+                else if(q.idle())info="点视频旁的「继续」恢复处理";
+            }
             if(Job.cancelled){primary.setEnabled(false);info="正在取消，请稍候";}
         }
         

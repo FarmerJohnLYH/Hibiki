@@ -13,6 +13,7 @@ final class ResumeStore {
     static File file(Context c){return new File(c.getNoBackupFilesDir(),"queue-v1.db");}
     ResumeStore(Context c){
         db=SQLiteDatabase.openOrCreateDatabase(file(c),null);
+        db.execSQL("CREATE TABLE IF NOT EXISTS paused(id INTEGER PRIMARY KEY)");
         db.execSQL("CREATE TABLE IF NOT EXISTS session(flags INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS task(id INTEGER PRIMARY KEY,source TEXT,folder TEXT,title TEXT,result INTEGER DEFAULT 0,status TEXT DEFAULT '',samples INTEGER DEFAULT 0,complete INTEGER DEFAULT 0,en INTEGER,stamp TEXT)");
         db.execSQL("CREATE TABLE IF NOT EXISTS cue(task INTEGER,kind INTEGER,num INTEGER,a INTEGER,b INTEGER,body TEXT,PRIMARY KEY(task,kind,num))");
@@ -26,7 +27,7 @@ final class ResumeStore {
         try(Cursor cur=db.rawQuery("SELECT flags FROM session",null)){return cur.moveToFirst()?cur.getInt(0):-1;}
     }
     private void clear(){
-        db.delete("session",null,null);db.delete("cue",null,null);db.delete("task",null,null);
+        db.delete("paused",null,null);db.delete("session",null,null);db.delete("cue",null,null);db.delete("task",null,null);
     }
     void finish(){write(this::clear);}
     void begin(int flags,List<Job.Item> items){
@@ -55,8 +56,41 @@ final class ResumeStore {
         }
         return list;
     }
+    String position(int id){
+        try(Cursor c=db.rawQuery("SELECT samples,(SELECT count(*) FROM cue WHERE task=id AND kind>0) FROM task WHERE id=?",new String[]{""+id})){
+            if(c.moveToFirst()){
+                if(c.getInt(1)>0)return "等待续译 · "+c.getInt(1)+" 条已译";
+                if(c.getLong(0)>0)return "等待继续 · "+Job.clock(c.getLong(0)/16);
+            }
+        }
+        return "等待中";
+    }
+    void pause(int id,boolean value){
+        if(value)db.execSQL("INSERT OR IGNORE INTO paused VALUES(?)",new Object[]{id});
+        else db.delete("paused","id=?",new String[]{""+id});
+    }
+    void remove(int id){
+        write(()->{
+            pause(id,false);
+            db.execSQL("UPDATE task SET result=3,source='',folder='',title='',status='',stamp=NULL WHERE id=?",new Object[]{id});
+            db.delete("cue","task=?",new String[]{""+id});
+        });
+    }
+    void restoreControls(LiveQueue<Job.Item> q){
+        for(int i=0;i<q.size();i++){
+            if(q.get(i).result==3)q.remove(i);
+            else if(q.get(i).result!=0)q.markDone(i);
+        }
+        try(Cursor c=db.rawQuery("SELECT id FROM paused",null)){
+            while(c.moveToNext()){
+                int id=c.getInt(0);
+                if(id<0)q.pause(true);
+                else if(id<q.size()&&!q.removed(id)&&!q.finished(id))q.pause(id,true);
+            }
+        }
+    }
     void completed(int id,Job.Item it){
-        db.execSQL("UPDATE task SET result=?,status=? WHERE id=?",new Object[]{it.result,it.status,id});
+        db.execSQL("UPDATE task SET result=?,status=? WHERE id=? AND result!=3",new Object[]{it.result,it.status,id});
     }
     static final class Point {
         long samples;
