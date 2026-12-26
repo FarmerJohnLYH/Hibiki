@@ -43,7 +43,7 @@ def wait_for(label,limit=480):
 assert '1' in [adb('shell','getprop',s) for s in ('ro.kernel.qemu','ro.boot.qemu')]
 adb("shell","input","keyevent","82")
 visible("690 MB")
-visible("日语视频",True)
+visible("自动识别",True)
 visible("英语视频 → 英语原文",True)
 visible("71 MB",True)
 adb("shell","input","keyevent","3")
@@ -73,7 +73,7 @@ log=adb("logcat","-d","-s","Hibiki:I")
 assert re.search("HTTP 206 resume offset=[1-9]",log),log[-500:]
 print("Range resume OK")
 visible("英语视频",True)
-visible("英语视频 → 英语原文",True)
+visible("自动识别 · 日语 / 英语",True)
 adb("shell","cmd","connectivity","airplane-mode","enable")
 adb("shell","svc","wifi","disable")
 adb("shell","svc","data","disable")
@@ -86,7 +86,7 @@ assert row,records[:300]
 uri="content://media/external/audio/media/"+row[1]
 print(adb("shell","am","start","-W","-a","android.intent.action.SEND","-n","app.hibiki/.MainActivity","-t","audio/wav","-d",uri,"--eu","android.intent.extra.STREAM",uri,"--grant-read-uri-permission"))
 visible("jfk.srt")
-visible("生成字幕",True)
+visible("开始识别",True)
 visible("USE THIS FOLDER",True)
 for _ in range(5):
     matches=[e for e in ui().iter("node") if e.get("text","").lower()=="allow"]
@@ -94,7 +94,7 @@ for _ in range(5):
         visible(matches[0].get("text"),True)
         break
     time.sleep(.4)
-time.sleep(.6)
+time.sleep(1)
 adb("shell","input","keyevent","3")
 time.sleep(18)
 adb("shell","am","start","-W","-n","app.hibiki/.MainActivity")
@@ -102,3 +102,10 @@ wait_for("字幕已保存",80)
 assert "-->" in adb("shell","cat","/sdcard/Music/jfk.srt")
 visible("×")
 print("Offline subtitle generation OK")
+assert not adb("shell","find /sdcard/Download -name jfk.srt")
+adb("shell","am","force-stop","app.hibiki")
+print(adb("shell","am","start","-W","-a","android.intent.action.SEND","-n","app.hibiki/.MainActivity","-t","audio/wav","-d",uri,"--eu","android.intent.extra.STREAM",uri,"--grant-read-uri-permission"))
+visible("jfk.srt")
+visible("开始识别",True)
+wait_for("已有字幕",30)
+print("Cold start: reused folder and skipped duplicate without another grant")
