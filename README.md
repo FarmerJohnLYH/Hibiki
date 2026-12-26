@@ -1,6 +1,10 @@
 # 离线视频字幕
 
-[下载 1.2.3 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.2.3/Hibiki-1.2.3.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.2.4 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.2.4/Hibiki-1.2.4.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+
+长按任务右侧三横线拖动排序。按队列顺序优先处理前面的任务，跳过暂停项。被挤出并行名额的任务在断点让位，重启后保留顺序。
+设置中的默认语言可选智能识别、日语或英语，仅影响新视频。点队列中的语言可单独纠正，切换后只重做该视频。
+
 
 新生成的字幕自动去除正文标点，保留时间码。已保存的字幕不会自动改写。
 

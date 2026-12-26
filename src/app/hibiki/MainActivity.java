@@ -122,6 +122,7 @@ public final class MainActivity extends Activity {
     boolean hasTranslation(){return !ModelDownload.missing(this,2);}
     boolean original(){return mode==1||(mode==0&&!hasTranslation());}
     int needed(){
+        if(mode==0&&defaultLanguage()!=0)return ModelDownload.missing(this,defaultLanguage()-1)?defaultLanguage()-1:-1;
         if(mode!=2&&ModelDownload.missing(this,english?1:0)&&(mode!=0||ModelDownload.missing(this,english?0:1)))return english?1:0;
         return mode>=2&&!hasTranslation()?2:-1;
     }
@@ -132,9 +133,21 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},98);
         }
     }
+    static final String[] LANGUAGES={"智能识别","日语","英语"};
+    int defaultLanguage(){return getSharedPreferences(PREFS,0).getInt("videoLanguage",0);}
+    void defaultDialog(){
+        new AlertDialog.Builder(this).setTitle("默认语言 · 仅用于新视频")
+            .setSingleChoiceItems(LANGUAGES,defaultLanguage(),(d,i)->{
+                d.dismiss();
+                getSharedPreferences(PREFS,0).edit().putInt("videoLanguage",i).apply();
+                if(mode!=2){mode=0;english=i==2;
+                    getSharedPreferences(PREFS,0).edit().putInt("mode",0).putBoolean(ENGLISH,english).apply();}
+                last=-1;refresh();
+            }).setNegativeButton("取消",null).show();
+    }
     void chooseLanguage(){
         if(busy()||Job.state==Job.READY)return;
-        String[] choices={"自动识别 · 日语 / 英语","日语视频 → 日语原文","英语视频 → 英语原文","日语视频 → 中文字幕","英语视频 → 中文字幕","日语 SRT → 中文","英语 SRT → 中文"};
+        String[] choices={"默认 · "+LANGUAGES[defaultLanguage()],"日语视频 → 日语原文","英语视频 → 英语原文","日语视频 → 中文字幕","英语视频 → 中文字幕","日语 SRT → 中文","英语 SRT → 中文"};
         new AlertDialog.Builder(this).setTitle("选择任务")
             .setSingleChoiceItems(choices,mode==0?0:(mode==2?5:original()?1:3)+(english?1:0),(dialog,which)->{
                 dialog.dismiss();
@@ -143,7 +156,7 @@ public final class MainActivity extends Activity {
                 int next=which<0?0:which<2?1:which<4?3:2;
                 if((next==2)!=(mode==2))clearSelection();
                 mode=next;
-                english=which%2==1;
+                english=mode==0?defaultLanguage()==2:which%2==1;
                 getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(ENGLISH,english).putInt("mode",mode).apply();
                 last=-1;refresh();
             }).setNegativeButton("取消",null).show();
@@ -199,6 +212,7 @@ public final class MainActivity extends Activity {
         logo.setImageResource(R.drawable.mark);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         english=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(ENGLISH,false);
         mode=getSharedPreferences(PREFS,0).getInt("mode",0);
+        if(mode==0&&defaultLanguage()!=0)english=defaultLanguage()==2;
         title=label(26,INK,20);title.setTypeface(Typeface.DEFAULT_BOLD);
         description=label(16,MUTED,10);description.setMaxLines(3);description.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         description.setMinHeight(dp(48));
@@ -262,13 +276,15 @@ public final class MainActivity extends Activity {
         ModelDownload.start(this,index);notifications();refresh();
     }
     void options(){
+        if(Job.state==Job.RUN){defaultDialog();return;}
         if(busy()||Job.state==Job.READY)return;
         boolean active=Models.active(this);
-        String[] items={"日语识别 · ASR-ja.zip","英语识别 · ASR-en.zip","翻译 · Hy-MT3.gguf","自带翻译模型 · GGUF"};
+        String[] items={"日语识别 · ASR-ja.zip","英语识别 · ASR-en.zip","翻译 · Hy-MT3.gguf","自带翻译模型 · GGUF","默认语言 · "+LANGUAGES[defaultLanguage()]};
         for(int i=0;i<3;i++)items[i]+=HaasFiles.pack(i).ready(this)?"  ✓":"";
         if(active)items[3]+="  ✓";
-        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("离线模型")
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("设置")
             .setItems(items,(d,i)->{
+                if(i==4){defaultDialog();return;}
                 if(i==3||HaasFiles.pack(i).ready(this)){pick(i==3?MODEL:5+i);return;}
                 new AlertDialog.Builder(this).setTitle(items[i])
                     .setPositiveButton(ModelDownload.button(this,i),(x,w)->download(i))
@@ -354,14 +370,14 @@ public final class MainActivity extends Activity {
     }
     private void launch(){
         Uri u=selected;
-        Intent request=new Intent(this,Job.class).putExtra("auto",mode==0).putExtra(Job.ENGLISH,english).putExtra("original",original()).putExtra("srt",mode==2);
+        Intent request=new Intent(this,Job.class).putExtra("auto",mode==0&&defaultLanguage()==0).putExtra(Job.ENGLISH,mode==0&&defaultLanguage()!=0?defaultLanguage()==2:english).putExtra("original",original()).putExtra("srt",mode==2);
         java.util.List<Uri> inputs=batch==null?java.util.Collections.singletonList(u):batch;
         if(appending){
             if(Job.cancelled||Job.state==Job.READY){clearSelection();refresh();return;}
             if(Job.state==Job.RUN){
                 java.util.ArrayList<Job.Item> items=new java.util.ArrayList<>();
                 for(int n=0;n<inputs.size();n++)
-                    items.add(new Job.Item(inputs.get(n),targets.get(n),titles.get(n),Job.subtitles));
+                    items.add(new Job.Item(inputs.get(n),targets.get(n),titles.get(n),Job.subtitles).language(Job.subtitles?(english?2:1):defaultLanguage()));
                 int added;
                 try{added=Job.append(items);Job.wake(this);}catch(RuntimeException e){clearSelection();say("无法保存队列，请检查剩余空间");refresh();return;}
                 if(added<0){
@@ -386,6 +402,11 @@ public final class MainActivity extends Activity {
             if(startForegroundService(request
                     .putExtra(Job.SOURCE_NAME,source).putExtra(Job.DURATION,length).setData(u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))==null)
                 throw new IllegalStateException();
+            if(mode==1||mode==3){
+                // A manual video choice is scoped to this batch.
+                mode=0;english=defaultLanguage()==2;
+                getSharedPreferences(PREFS,0).edit().putInt("mode",0).putBoolean(ENGLISH,english).apply();
+            }
             notifications();
         }catch(Exception e){Job.msg="请回到应用内重新选择视频。";Job.state=Job.ERROR;}
         refresh();
@@ -530,7 +551,7 @@ public final class MainActivity extends Activity {
             hint.setText(importing.isInterrupted()?"正在停止":fetching?"暂停后可继续下载":"验证完成前，原模型仍然可用。");
             main.postDelayed(tick,300);return;
         }
-        if(mode==0&&selected==null&&Job.state==Job.IDLE&&ModelDownload.missing(this,english?1:0)){
+        if(mode==0&&defaultLanguage()==0&&selected==null&&Job.state==Job.IDLE&&ModelDownload.missing(this,english?1:0)){
             if(!ModelDownload.missing(this,english?0:1))english=!english;
             else if(hasTranslation())mode=2;
         }
@@ -538,8 +559,8 @@ public final class MainActivity extends Activity {
         if(checking){
             review.render(display,duration,english);
             if(mode==0){
-                review.language.setText("自动识别");
-                review.languageRow.setContentDescription("自动识别日语或英语，可手动调整");
+                review.language.setText(LANGUAGES[defaultLanguage()]);
+                review.languageRow.setContentDescription(LANGUAGES[defaultLanguage()]+"，可手动调整");
             }
             review.hint.setText("保存到源目录 · 首次使用需授权");
             if(mode==2&&display!=null)review.output.setText(SrtInput.output(FilesIO.subtitleName(display)));
@@ -552,8 +573,8 @@ public final class MainActivity extends Activity {
         boolean running=s==Job.RUN, ready=s==Job.READY, saved=s==Job.SAVED, writing=s==Job.WRITING;
         if(s!=last){
             last=s;
-            model.setVisibility(running||ready||writing?View.GONE:View.VISIBLE);
-            model.setText("离线模型  ·  下载与导入");
+            model.setVisibility(ready||writing?View.GONE:View.VISIBLE);
+            model.setText(running?"默认语言 · "+LANGUAGES[defaultLanguage()]+" ▾":"设置  ·  离线模型与默认语言");
             title.setText(running?"生成字幕中":ready?"字幕已生成":saved?"字幕已保存":writing?"正在保存":s==Job.ERROR?"未生成字幕":getString(R.string.app_name));
             bar.setVisibility(running?View.VISIBLE:View.GONE);
             primary.setVisibility(writing?View.GONE:View.VISIBLE);
@@ -576,7 +597,7 @@ public final class MainActivity extends Activity {
         boolean selectable=s==Job.IDLE||s==Job.ERROR||saved;
         description.setClickable(selectable);
         description.setTextColor(selectable?GREEN:MUTED);
-        String language=mode==0?"自动识别 · 日英":english?"英语":"日语";
+        String language=mode==0?LANGUAGES[defaultLanguage()]:english?"英语":"日语";
         String text=running&&Job.batchTitle!=null?Job.batchTitle:selectable?language+(mode==2?" SRT":"视频")+" ▾ → "+(original()?"原文字幕":"中文字幕"):name;
         description.setContentDescription(selectable?"切换音轨语言，当前"+language:null);
         if(!TextUtils.equals(description.getText(),text))description.setText(text);

@@ -23,6 +23,8 @@ public final class Job extends Service {
         volatile String status="等待中";
         volatile int result;
         volatile boolean saving;
+        volatile int language=-1,detected;
+        Item language(int value){language=value;return this;}
         final Remaining eta=new Remaining();
         Item(Uri input,Uri folder,String title,boolean srt){
             this.input=input;this.folder=folder;this.title=title;
@@ -95,7 +97,7 @@ public final class Job extends Service {
             if(q.visible()==0)reset();
             else{
                 StringBuilder detail=new StringBuilder();
-                for(int n=0;n<q.size();n++)if(!q.removed(n))
+                for(int n:q.order())if(!q.removed(n))
                     detail.append(q.get(n).title).append("\n").append(q.get(n).status).append("\n\n");
                 summary=detail.toString();name="已处理 "+q.visible()+" 个文件";
             }
@@ -117,6 +119,30 @@ public final class Job extends Service {
             }
         }
         wake(c);
+    }
+    static boolean changeLanguage(Context c,LiveQueue<Item> q,int id,int choice){
+        synchronized(q){
+            Item item=q.get(id);
+            if(queue!=q||state!=RUN||cancelled||!q.accepting()||q.removed(id)||item.saving||
+                item.result!=0||subtitles||choice==item.language)return false;
+            if(store!=null)store.changeLanguage(id,choice);
+            item.language=choice;item.detected=0;item.status="等待中";
+            item.eta.stop();q.restart(id);
+        }
+        wake(c);
+        return true;
+    }
+    static void move(LiveQueue<Item> q,int id,int target){
+        synchronized(q){
+            if(queue!=q||state!=RUN||cancelled||!q.accepting()||id==target||
+                q.finished(id)||q.removed(id)||q.removed(target)||q.get(id).saving)return;
+            List<Integer> ids=q.order();
+            int position=ids.indexOf(target);
+            ids.remove(Integer.valueOf(id));
+            ids.add(position,id);
+            if(store!=null)store.saveOrder(ids);
+            q.reorder(ids);
+        }
     }
     static int append(List<Item> more){
         LiveQueue<Item> q=queue;
@@ -215,7 +241,7 @@ public final class Job extends Service {
                 List<Item> items=new ArrayList<>();
                 for(int k=0;k<folders.size();k++){
                     Uri source=i.getClipData().getItemAt(k).getUri();
-                    items.add(new Item(source,folders.get(k),names.get(k),srtInput));
+                    items.add(new Item(source,folders.get(k),names.get(k),srtInput).language(automatic?0:english?2:1));
                 }
                 append(items);
                 store=new ResumeStore(this);
@@ -393,7 +419,10 @@ public final class Job extends Service {
             ResumeStore.Point saved=id<0?new ResumeStore.Point():store.point(id);
             String identity=id<0?"":stamp(u);
             if(saved.stamp!=null&&!saved.stamp.equals(identity))throw new IOException("源文件已变化，无法沿用断点");
-            boolean english=saved.english!=null?saved.english:automatic?AutoLanguage.english(this,u,this.english):this.english;
+            int choice=id<0?-1:queue.get(id).language;
+            if(choice<0)choice=automatic?0:this.english?2:1;
+            boolean english=saved.english!=null?saved.english:choice==0?AutoLanguage.english(this,u,this.english):choice==2;
+            if(id>=0)synchronized(queue){queue.checkpoint();queue.get(id).detected=english?2:1;}
             if(id>=0&&saved.stamp==null)store.identify(id,english,identity);
             long startedAt=SystemClock.elapsedRealtime();
             if(!srtInput&&duration<=0)duration=FilesIO.duration(this,u);
@@ -429,7 +458,7 @@ public final class Job extends Service {
             String text=Subtitles.cleanSrt(srtInput?SrtInput.write(zh):Subtitles.srt(zh));
             if(text.trim().isEmpty())throw new IOException("没有生成有效字幕。");
             check();
-            String finalMsg=automatic?(english?"英语 · ":"日语 · "):"";
+            String finalMsg=choice==0?(english?"英语 · ":"日语 · "):"";
             int unresolved=0;
             String marker=english?"[英]":"[日]";
             for(Cue c:zh)if(c.text.contains(marker+" "))unresolved++;
@@ -459,8 +488,9 @@ public final class Job extends Service {
         item.status="检查同名字幕";item.eta.start();
         try{
             check();
+            synchronized(queue){queue.checkpoint();store.prepareLanguage(index);}
             String existing=Origins.existing(this,item.folder,item.output);
-            if(existing!=null){item.status="已存在 · "+existing;item.result=2;return;}
+            if(existing!=null)synchronized(queue){queue.checkpoint();item.status="已存在 · "+existing;item.result=2;return;}
             boundary();
             Result result=generate(readable(item),0);
             synchronized(saveLock){
@@ -508,7 +538,7 @@ public final class Job extends Service {
         }
         int saved=0,skipped=0;
         StringBuilder details=new StringBuilder();
-        for(int index=0;index<q.size();index++){
+        for(int index:q.order()){
             if(q.removed(index))continue;
             Item item=q.get(index);
             if(item.result==1)saved++;

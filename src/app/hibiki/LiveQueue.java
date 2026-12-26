@@ -2,19 +2,38 @@ package app.hibiki;
 
 import java.util.*;
 
-/** One coordinator, FIFO admission. Lowering the limit never interrupts active work. */
+/** One coordinator, priority admission. Lowering the limit never interrupts active work. */
 final class LiveQueue<T> {
     interface Processor<T>{void run(T item,int index);}
     interface Budget{int limit(int active);}
     static final long PERIOD=300000;
     private final ArrayList<T> items=new ArrayList<>();
+    private final ArrayList<Integer> order=new ArrayList<>();
+    private final BitSet displaced=new BitSet();
+    synchronized List<Integer> order(){return new ArrayList<>(order);}
+    synchronized void reorder(List<Integer> ids){
+        if(ids.size()!=items.size()||!new HashSet<>(ids).equals(new HashSet<>(order)))
+            throw new IllegalArgumentException();
+        order.clear();order.addAll(ids);
+        // Yield only at safe boundaries. Keep the journal keyed by original task ID.
+        displaced.clear();
+        int slots=limit;
+        for(int id:order){
+            if(removed.get(id)||finished.get(id)||paused.get(id))continue;
+            if(--slots<0&&started.get(id))displaced.set(id);
+        }
+        notifyAll();
+    }
     private final Set<Thread> running=new LinkedHashSet<>();
     private final Set<Thread> parked=new HashSet<>();
     synchronized boolean excess(){
+        if(running.size()<=limit)return false;
+        Integer me=owners.get(Thread.currentThread());
+        if(me==null)return false;
         int position=0;
-        for(Thread t:running){
-            if(t==Thread.currentThread())return position>=limit;
-            position++;
+        for(int id:order){
+            if(id==me)return position>=limit;
+            if(started.get(id))position++;
         }
         return false;
     }
@@ -35,10 +54,16 @@ final class LiveQueue<T> {
         started=new BitSet(),deferred=new BitSet();
     private final Map<Thread,Integer> owners=new HashMap<>();
     private boolean suspended;
+    private final BitSet restart=new BitSet();
+    synchronized void restart(int id){
+        if(started.get(id))restart.set(id);
+        finished.clear(id);
+        notifyAll();
+    }
     static final class Suspend extends InterruptedException {}
     synchronized void checkpoint()throws Suspend{
         Integer i=owners.get(Thread.currentThread());
-        if(i!=null&&(suspended||paused.get(i)||removed.get(i))){
+        if(i!=null&&(suspended||restart.get(i)||displaced.get(i)||paused.get(i)||removed.get(i))){
             deferred.set(i);
             throw new Suspend();
         }
@@ -54,10 +79,10 @@ final class LiveQueue<T> {
     synchronized boolean finished(int i){return finished.get(i);}
     synchronized boolean started(int i){return started.get(i);}
     synchronized int visible(){return items.size()-removed.cardinality();}
-    synchronized int ordinal(int i){return i+1-removed.get(0,i).cardinality();}
+    synchronized int ordinal(int i){int n=0;for(int id:order){if(!removed.get(id))n++;if(id==i)return n;}return n;}
     synchronized void markDone(int i){finished.set(i);}
     private int next(){
-        if(!suspended)for(int i=0;i<items.size();i++)
+        if(!suspended)for(int i:order)
             if(!started.get(i)&&!finished.get(i)&&!paused.get(i)&&!removed.get(i))return i;
         return -1;
     }
@@ -82,6 +107,7 @@ final class LiveQueue<T> {
     synchronized boolean accepting(){return !closed&&!stopped;}
     synchronized boolean append(List<T> more){
         if(closed||stopped)return false;
+        for(int id=items.size();id<items.size()+more.size();id++)order.add(id);
         items.addAll(more);notifyAll();return true;
     }
     synchronized void stop(){
@@ -116,8 +142,8 @@ final class LiveQueue<T> {
                     finally{synchronized(LiveQueue.this){
                         running.remove(Thread.currentThread());owners.remove(Thread.currentThread());
                         started.clear(index);
-                        if(!deferred.get(index)&&!removed.get(index))finished.set(index);
-                        deferred.clear(index);
+                        if(!restart.get(index)&&!deferred.get(index)&&!removed.get(index))finished.set(index);
+                        restart.clear(index);deferred.clear(index);displaced.clear(index);
                         LiveQueue.this.notifyAll();
                     }}
                 },"subtitle-"+(index+1));

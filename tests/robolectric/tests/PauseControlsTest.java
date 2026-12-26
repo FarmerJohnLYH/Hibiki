@@ -40,6 +40,29 @@ public class PauseControlsTest {
         assertTrue(db.cues(1,1).isEmpty());assertEquals("keep",db.cues(2,1).get(0).text);
         db.finish();db.close();
     }
+    @Test public void priorityAndLanguageSurviveRestart(){
+        ResumeStore db=new ResumeStore(ctx);
+        db.begin(1,Arrays.asList(item("a.mp4").language(0),item("b.mp4").language(2)));
+        db.saveOrder(Arrays.asList(1,0));db.pause(1,true);
+        db.append(2,Collections.singletonList(item("c.mp4").language(1)));
+        db.identify(0,true,"stamp");
+        db.cue(1,1,0,new Cue(0,200,"keep"));
+        db.changeLanguage(0,1);
+        db.segment(0,32000,0,Collections.singletonList(new Cue(0,200,"stale")),true);
+        db.close();db=new ResumeStore(ctx);
+        LiveQueue<Job.Item> q=new LiveQueue<>(1);
+        q.append(db.items(false));db.restoreControls(q);
+        assertEquals(Arrays.asList(1,0,2),q.order());
+        assertEquals(1,q.ordinal(1));assertTrue(q.paused(1));
+        assertEquals(1,q.get(0).language);assertEquals(2,q.get(1).language);assertEquals(1,q.get(2).language);
+        db.prepareLanguage(0);
+        assertTrue(db.cues(0,0).isEmpty());assertNull(db.point(0).english);
+        assertFalse(db.point(0).complete);assertEquals(0,db.point(0).samples);
+        assertEquals("keep",db.cues(1,1).get(0).text);
+        db.cue(0,0,0,new Cue(0,200,"new"));db.prepareLanguage(0);
+        assertEquals("new",db.cues(0,0).get(0).text);
+        db.finish();db.close();
+    }
     @Test public void removedFailureDoesNotReturn(){
         Job.queue=new LiveQueue<>(1);Job.state=Job.SAVED;
         Job.queue.append(Arrays.asList(item("failed.mp4"),item("saved.mp4")));
@@ -66,6 +89,11 @@ public class PauseControlsTest {
             QueuePanel p=a.queuePanel;
             LinearLayout row=(LinearLayout)p.adapter.getView(1,null,p.list);
             LinearLayout tools=(LinearLayout)row.getChildAt(1);
+            assertTrue(tools.getChildAt(4).isLongClickable());
+            Job.move(Job.queue,1,0);a.refresh();
+            assertEquals(Arrays.asList(1,0,2),p.ids);
+            assertTrue(Job.changeLanguage(a,Job.queue,1,2));assertEquals(2,Job.queue.get(1).language);
+            Job.move(Job.queue,1,0);a.refresh();
             tools.getChildAt(1).performClick();
             assertTrue(Job.queue.paused(1));
             assertEquals("暂停队列",a.primary.getText().toString());

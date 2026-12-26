@@ -13,6 +13,8 @@ final class ResumeStore {
     static File file(Context c){return new File(c.getNoBackupFilesDir(),"queue-v1.db");}
     ResumeStore(Context c){
         db=SQLiteDatabase.openOrCreateDatabase(file(c),null);
+        db.execSQL("CREATE TABLE IF NOT EXISTS priority(id INTEGER PRIMARY KEY,rank_no INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS language(id INTEGER PRIMARY KEY,choice INTEGER,dirty INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS paused(id INTEGER PRIMARY KEY)");
         db.execSQL("CREATE TABLE IF NOT EXISTS session(flags INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS task(id INTEGER PRIMARY KEY,source TEXT,folder TEXT,title TEXT,result INTEGER DEFAULT 0,status TEXT DEFAULT '',samples INTEGER DEFAULT 0,complete INTEGER DEFAULT 0,en INTEGER,stamp TEXT)");
@@ -27,7 +29,7 @@ final class ResumeStore {
         try(Cursor cur=db.rawQuery("SELECT flags FROM session",null)){return cur.moveToFirst()?cur.getInt(0):-1;}
     }
     private void clear(){
-        db.delete("paused",null,null);db.delete("session",null,null);db.delete("cue",null,null);db.delete("task",null,null);
+        db.delete("language",null,null);db.delete("priority",null,null);db.delete("paused",null,null);db.delete("session",null,null);db.delete("cue",null,null);db.delete("task",null,null);
     }
     void finish(){write(this::clear);}
     void begin(int flags,List<Job.Item> items){
@@ -38,8 +40,11 @@ final class ResumeStore {
         });
     }
     private void insert(int start,List<Job.Item> items){
-        for(Job.Item item:items)db.execSQL("INSERT INTO task(id,source,folder,title) VALUES(?,?,?,?)",
+        for(Job.Item item:items){
+            if(item.language>=0)db.execSQL("INSERT INTO language VALUES(?,?,0)",new Object[]{start,item.language});
+            db.execSQL("INSERT INTO task(id,source,folder,title) VALUES(?,?,?,?)",
             new Object[]{start++,item.input.toString(),item.folder.toString(),item.title});
+        }
     }
     void append(int start,List<Job.Item> items){write(()->insert(start,items));}
     List<Job.Item> items(boolean srt){
@@ -76,7 +81,43 @@ final class ResumeStore {
             db.delete("cue","task=?",new String[]{""+id});
         });
     }
+    void changeLanguage(int id,int choice){
+        // The old worker may still commit a segment. Invalidate it on the next admission.
+        db.execSQL("INSERT OR REPLACE INTO language VALUES(?,?,1)",new Object[]{id,choice});
+    }
+    void prepareLanguage(int id){
+        write(()->{
+            String[] args={""+id};
+            try(Cursor c=db.rawQuery("SELECT dirty FROM language WHERE id=?",args)){
+                if(!c.moveToFirst()||c.getInt(0)==0)return;
+            }
+            db.delete("cue","task=?",args);
+            db.execSQL("UPDATE task SET samples=0,complete=0,en=NULL,stamp=NULL,status='' WHERE id=?",args);
+            db.execSQL("UPDATE language SET dirty=0 WHERE id=?",args);
+        });
+    }
+    void saveOrder(List<Integer> ids){
+        write(()->{
+            db.delete("priority",null,null);
+            int rank=0;
+            for(int id:ids)db.execSQL("INSERT INTO priority VALUES(?,?)",new Object[]{id,rank++});
+        });
+    }
     void restoreControls(LiveQueue<Job.Item> q){
+        List<Integer> ids=new ArrayList<>();
+        try(Cursor c=db.rawQuery("SELECT task.id FROM task LEFT JOIN priority ON task.id=priority.id ORDER BY priority.rank_no IS NULL,priority.rank_no,task.id",null)){
+            while(c.moveToNext())ids.add(c.getInt(0));
+        }
+        q.reorder(ids);
+        int flags=flags();
+        try(Cursor c=db.rawQuery("SELECT task.id,choice,en,dirty FROM task LEFT JOIN language ON task.id=language.id",null)){
+            while(c.moveToNext()){
+                Job.Item item=q.get(c.getInt(0));
+                item.language=c.isNull(1)?((flags&1)!=0?0:(flags&8)!=0?2:1):c.getInt(1);
+                if(c.getInt(3)!=0)item.status="等待中";
+                else if(!c.isNull(2))item.detected=c.getInt(2)+1;
+            }
+        }
         for(int i=0;i<q.size();i++){
             if(q.get(i).result==3)q.remove(i);
             else if(q.get(i).result!=0)q.markDone(i);

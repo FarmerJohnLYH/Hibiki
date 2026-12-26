@@ -20,6 +20,32 @@ import static org.junit.Assert.*;
 public class LiveQueueTest {
     @Before public void init(){Job.reset();Job.worker=null;Job.cancelled=false;}
     @After public void clear(){Job.reset();Job.worker=null;}
+    @Test public void priorityPreemptsAtCheckpoint()throws Exception{
+        LiveQueue<Integer> q=new LiveQueue<>(2);
+        q.append(Arrays.asList(0,1,2,3));
+        q.pause(2,true);
+        CountDownLatch first=new CountDownLatch(2),moved=new CountDownLatch(1),top=new CountDownLatch(1);
+        List<Integer> done=Collections.synchronizedList(new ArrayList<>());
+        Thread runner=new Thread(()->q.run(n->2,(value,id)->{
+            try{
+                first.countDown();moved.await();
+                if(id==0)top.await();
+                q.checkpoint();
+                done.add(id);
+                if(id==3)top.countDown();
+            }catch(InterruptedException ignored){}
+        }));
+        runner.start();
+        try{
+            assertTrue(first.await(3,TimeUnit.SECONDS));
+            q.reorder(Arrays.asList(2,3,0,1));
+            moved.countDown();
+            runner.join(3000);
+            assertFalse(runner.isAlive());assertEquals(3,done.size());
+            assertEquals(Integer.valueOf(3),done.get(0));assertTrue(q.paused(2));
+            assertTrue(done.containsAll(Arrays.asList(0,1)));
+        }finally{q.stop();top.countDown();moved.countDown();}
+    }
     @Test public void tabletPickerAndGrant()throws Exception{
         try(var ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctrl.get();
@@ -37,6 +63,11 @@ public class LiveQueueTest {
             AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
             d.getListView().performItemClick(null,4,4);
             assertEquals(4,Job.queue.mode());
+            assertEquals(0,a.defaultLanguage());
+            a.defaultDialog();
+            org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getListView().performItemClick(null,1,1);
+            assertEquals(1,a.defaultLanguage());
+            assertEquals(-1,Job.queue.get(0).language);
             panel.add.performClick();
             Intent picker=shadowOf(a).getNextStartedActivityForResult().intent;
             assertEquals(Intent.ACTION_OPEN_DOCUMENT,picker.getAction());
@@ -50,6 +81,8 @@ public class LiveQueueTest {
             }
             assertFalse(a.appending);
             assertEquals(3,Job.queue.size());
+            assertEquals(1,Job.queue.get(1).language);
+            assertEquals(1,Job.queue.get(2).language);
             assertEquals("two.mp4",Job.queue.get(1).title);
             assertEquals("three.mp4",Job.queue.get(2).title);
             assertEquals(3,panel.rows.size());
