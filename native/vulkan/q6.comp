@@ -1,0 +1,58 @@
+#version 450
+#extension GL_EXT_spirv_intrinsics : require
+// OpSDotKHR(PackedVectorFormat4x8BitKHR). No float arithmetic, including reductions.
+spirv_instruction(extensions=["SPV_KHR_integer_dot_product"], capabilities=[6018,6019], id=4450)
+int sdot(int a, int b, spirv_literal int format);
+layout(local_size_x=64) in;
+layout(std430,binding=0) readonly buffer W { uint w[]; };
+layout(std430,binding=1) readonly buffer A { uint a[]; };
+layout(std430,binding=2) writeonly buffer O { int outSum[]; };
+// The last input word is uniform across this submission. Unpack each weight
+// once and only read the activation columns requested by this invocation.
+const uint stride=73*8;
+const uint outStride=120818*8;
+shared ivec4 partial[64];
+
+uint load4(uint bytePos) {
+    uint off = bytePos >> 2;
+    if ((bytePos & 2u) == 0u) return w[off];
+    return (w[off] >> 16) | (w[off+1] << 16);
+}
+void main() {
+    // Each group computes one 2048-element row, eight lanes per Q6_K block.
+    uint tid=gl_LocalInvocationIndex, b=tid>>3, lane=tid&7u;
+    uint blockId=gl_WorkGroupID.x*8+b, base=blockId*210;
+    uint columns=a[4*stride];
+    ivec4 sum=ivec4(0);
+    for(uint halfId=0; halfId<2; ++halfId) {
+        uint lo0=load4(base+64*halfId+lane*4);
+        uint lo1=load4(base+64*halfId+lane*4+32);
+        uint hi=load4(base+128+32*halfId+lane*4);
+        for(uint g=0; g<4; ++g) {
+            uint lo=(g&1u)==0u?lo0:lo1;
+            uint x=((lo>>((g>>1)*4))&0x0f0f0f0fu) | (((hi>>(g*2))&0x03030303u)<<4);
+            // Convert four [0,63] fields to signed [-32,31] without byte carries.
+            int packedX=int((x+0x60606060u)^0x80808080u);
+            uint j=halfId*32+g*8+lane;
+            uint s=base+192+(j>>2);
+            int scale=bitfieldExtract(int(w[s>>2]),int((s&3u)*8u),8);
+            uint addr=73*b+1+j;
+            sum.x+=sdot(packedX,int(a[addr]),0)*scale;
+            if(columns>1) sum.y+=sdot(packedX,int(a[addr+stride]),0)*scale;
+            if(columns>2) sum.z+=sdot(packedX,int(a[addr+2*stride]),0)*scale;
+            if(columns>3) sum.w+=sdot(packedX,int(a[addr+3*stride]),0)*scale;
+        }
+    }
+    // |sum| <= 256*32*128*128, safely below INT32_MAX.
+    partial[tid]=sum;
+    barrier();
+    if(tid<8) {
+        ivec4 result=ivec4(0);
+        for(uint k=0;k<8;k++) result+=partial[tid*8+k];
+        uint i=gl_WorkGroupID.x*8+tid;
+        outSum[i]=result.x;
+        if(columns>1) outSum[i+outStride]=result.y;
+        if(columns>2) outSum[i+2*outStride]=result.z;
+        if(columns>3) outSum[i+3*outStride]=result.w;
+    }
+}

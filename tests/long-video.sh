@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run in the project root after building the two Linux JNI libraries.
-# Arguments: video.webm, directory holding v1.3.1 libhibikimt.so, new output folder.
+# Arguments: video.webm, directory holding v1.3.2 libhibikimt.so, new output folder.
 set -euo pipefail
 : "${ORT_JAR:?}" "${ANDROID_JAR:?}"
 video=$(realpath "$1")
@@ -15,10 +15,12 @@ sha256sum "$video" "$ref/libhibikimt.so" "$new/libhibikimt.so"
 test ! "$ref/libhibikimt.so" -ef "$new/libhibikimt.so"
 cp="$dir/classes:$ORT_JAR:$ANDROID_JAR"
 java -m jdk.compiler/com.sun.tools.javac.Main -cp "$cp" -d "$dir/classes" \
-    src/app/hibiki/{Asr,Haas*,English*,NativeMt,Mt,Gguf,Phrases,Subtitles,SrtInput,Cue}.java \
+    src/app/hibiki/{Asr,Haas*,English*,NativeMt,Mt,MtLookahead,Gguf,Phrases,Subtitles,SrtInput,Cue}.java \
     tests/{ExactBench,VideoBench}.java
 run() {
-    python3 tests/measure-video.py java -Xmx384m -Djava.library.path="$1" -cp "$cp" \
+    local serial=false
+    if [[ "$1" == "$ref" ]];then serial=true;fi
+    python3 tests/measure-video.py java -Dhibiki.serial="$serial" -Xmx384m -Djava.library.path="$1" -cp "$cp" \
         app.hibiki.VideoBench "$2" "$dir" 4 "$dir/$3" | tee "$dir/$3.log"
 }
 run "$ref" "$video" old

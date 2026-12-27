@@ -1,0 +1,91 @@
+Hibiki 1.3.2 vs 1.3.3 | Linux x86_64 | 4 threads | Java 21 | ONNX Runtime 1.22.0
+Order: old video, new video, new replay, old replay
+hy3-18b/model.gguf: OK
+9762564f589f9fce2ae98bf46ef792e7c4c021e902a1dc7be2a63f9cb205b0f7  long.webm
+38650056cef667e1e3f3f7c804f6b802e018f0df80afee4be019c13131c1708e  lib132/libhibikimt.so
+acf239752e83109784798e07182f7480b102babff31daca434fa73d8f6fb9def  app/native/out/linux/libhibikimt.so
+decode 2.258069 s
+samples 1866400 cues 25
+samples 3764800 cues 52
+samples 5684000 cues 84
+samples 5720282 cues 85
+ASR 38.780265 s
+MT_load 0.554467 s
+translated_10 20.214538 s
+translated_20 33.231472 s
+translated_30 49.836838 s
+translated_40 62.219652 s
+translated_50 75.150536 s
+MT_inference 76.187306 s
+MT_total 76.803568 s
+SRT 0.032013 s
+units 52 unique 51 blocks 73
+total 117.903636 s
+peak KiB 1598096 sampled maxima KiB {'RssAnon': 970336, 'RssFile': 1338676, 'VmRSS': 1599264} CPU seconds 351.232
+decode 1.813201 s
+samples 1866400 cues 25
+samples 3764800 cues 52
+samples 5684000 cues 84
+samples 5720282 cues 85
+ASR 41.269561 s
+MT_load 0.484699 s
+translated_10 20.974776 s
+translated_20 32.824623 s
+translated_30 47.166061 s
+translated_40 58.888608 s
+translated_50 70.437503 s
+MT_inference 70.438378 s
+MT_total 71.083358 s
+SRT 0.022390 s
+units 52 unique 51 blocks 73
+total 114.221508 s
+peak KiB 1665188 sampled maxima KiB {'RssAnon': 965560, 'RssFile': 1335180, 'VmRSS': 1666228} CPU seconds 328.995
+MT_load 0.471832 s
+translated_10 22.303590 s
+translated_20 33.853247 s
+translated_30 48.973481 s
+translated_40 62.980407 s
+translated_50 77.837926 s
+MT_inference 77.839836 s
+MT_total 78.476978 s
+SRT 0.038853 s
+units 52 unique 51 blocks 73
+total 78.536517 s
+peak KiB 1467292 sampled maxima KiB {'RssAnon': 135120, 'RssFile': 1332892, 'VmRSS': 1468044} CPU seconds 311.119
+MT_load 0.303436 s
+translated_10 23.672484 s
+translated_20 36.438359 s
+translated_30 53.446645 s
+translated_40 67.906073 s
+translated_50 84.187254 s
+MT_inference 85.282843 s
+MT_total 85.726901 s
+SRT 0.035469 s
+units 52 unique 51 blocks 73
+total 85.781639 s
+peak KiB 1425452 sampled maxima KiB {'RssAnon': 93544, 'RssFile': 1332840, 'VmRSS': 1426408} CPU seconds 341.793
+d6826565ec811319694c3254c4b3731c1d5b9b0e08c084637e30c59e27eaae47  old.rec
+ceb306cfac921be1a13032655424e6e3b3f7a9382e97393d789ceaeef8e70291  old.mt
+2362ddaf110d075b9719b77a70c95d7faaad6c91e585f42b9da226c95129842b  old.srt
+d6826565ec811319694c3254c4b3731c1d5b9b0e08c084637e30c59e27eaae47  new.rec
+ceb306cfac921be1a13032655424e6e3b3f7a9382e97393d789ceaeef8e70291  new.mt
+2362ddaf110d075b9719b77a70c95d7faaad6c91e585f42b9da226c95129842b  new.srt
+
+QEMU ARM64 and software Vulkan (llvmpipe). Correctness only.
+ASIMDDP=0, 6144 ARM rows bit-exact (Q4_K, Q6_K, Q8_0)
+ASIMDDP=1, 6144 ARM rows bit-exact (Q4_K, Q6_K, Q8_0)
+ASIMDDP=0 Q4_K & Q6_K quad: 32768 float outputs bitwise equal to single and NEON kernels
+ASIMDDP=0 Q4_K, Q6_K & Q8_0 dual: 24576 float outputs bitwise equal to single and NEON kernels
+ASIMDDP=1 Q4_K & Q6_K quad: 32768 float outputs bitwise equal to single and NEON kernels
+ASIMDDP=1 Q4_K, Q6_K & Q8_0 dual: 24576 float outputs bitwise equal to single and NEON kernels
+Hy-MT3.gguf: OK
+Vulkan device llvmpipe (LLVM 19.1.7, 256 bits)
+1 columns: 966544 matching blocks, dispatch/fence 544.798 ms
+4 columns: 3866176 matching blocks, dispatch/fence 816.713 ms
+2 columns: 1933088 matching blocks, dispatch/fence 951.513 ms
+3 columns: 2899632 matching blocks, dispatch/fence 817.271 ms
+1 columns: 966544 matching blocks, dispatch/fence 506.482 ms
+PASS: 1328998 ARM logits matched bitwise after Vulkan + CPU reduction
+PASS: independent widths, timing gate, slow-device fallback, device error, last-column mismatch
+70/70 bilingual checks passed
+PASS 53 requests, 47 batched, 791 decoding steps, 95567038 bitwise identical logits

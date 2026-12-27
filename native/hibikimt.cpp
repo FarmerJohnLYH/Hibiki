@@ -3,6 +3,9 @@
 #include "gguf.h"
 #include "ggml-cpu.h"
 #include "exact-argmax.h"
+#ifdef HIBIKI_VULKAN
+#include "accel/bridge.h"
+#endif
 #include <jni.h>
 #include <fcntl.h>
 #if defined(__ANDROID__) || defined(__GLIBC__)
@@ -124,6 +127,9 @@ struct Engine {
     std::mutex generation;
     std::unique_ptr<llama_model, decltype(&llama_model_free)> model{nullptr, llama_model_free};
     // Bound to this session only. Reverse destruction releases ctx before the pool.
+#ifdef HIBIKI_VULKAN
+    std::unique_ptr<void, decltype(&hibiki_release)> projection{nullptr,hibiki_release};
+#endif
     std::unique_ptr<ggml_threadpool, decltype(&ggml_threadpool_free)> pool{nullptr, ggml_threadpool_free};
     std::unique_ptr<llama_context, decltype(&llama_free)> ctx{nullptr, llama_free};
     std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch{nullptr, llama_batch_ext_free};
@@ -170,21 +176,39 @@ struct Engine {
             throw Error("Unsupported MT model");
 
         auto cp = llama_context_default_params();
-        cp.n_ctx = nctx;
+        can_batch = !external && !offset && nctx == 1024 && threads >= 3;
+        cp.n_seq_max = can_batch ? WIDTH + 1 : 1;
+        cp.kv_unified = false;
+        cp.n_ctx = nctx * cp.n_seq_max;
         cp.n_batch = cp.n_ubatch = 128;
-        cp.n_outputs_max = cp.n_outputs_max_per_seq = 1;
+        cp.n_outputs_max = cp.n_seq_max;
+        cp.n_outputs_max_per_seq = 1;
         cp.n_threads = cp.n_threads_batch = threads;
         cp.abort_callback = [](void *p) {
             return static_cast<Engine *>(p)->cancelled.load(std::memory_order_relaxed);
         };
         cp.abort_callback_data = this;
         ctx.reset(llama_init_from_model(model.get(), cp));
+        if (!ctx && can_batch) {
+            can_batch = false;
+            cp.n_seq_max = cp.n_outputs_max = 1;
+            cp.n_ctx = nctx;
+            ctx.reset(llama_init_from_model(model.get(),cp));
+        }
         if (!ctx || !llama_get_memory(ctx.get())) throw Error("MT memory unavailable");
         if (threads > 1) {
             auto params = ggml_threadpool_params_default(threads);
             // Short spin across successive decode steps, sleep during pauses.
             params.poll = 2;
             pool.reset(ggml_threadpool_new(&params));
+#ifdef HIBIKI_VULKAN
+            if (pool && !external && !offset && llama_vocab_n_tokens(vocab)==120818) {
+                if (__builtin_available(android 31, *)) {
+                    if (threads>=3) projection.reset(hibiki_create());
+                }
+                hibiki_bind(pool.get(),projection.get());
+            }
+#endif
             if (pool) llama_attach_threadpool(ctx.get(), pool.get(), nullptr);
         }
         batch.reset(llama_batch_ext_init(ctx.get()));
@@ -195,66 +219,185 @@ struct Engine {
         if (cancelled.load(std::memory_order_relaxed)) throw Cancelled{};
     }
 
-    void decode(const llama_token *tokens, int n, int pos) {
+    using Tokens = std::vector<llama_token>;
+    struct Prediction {
+        std::string prompt, text;
+        Tokens ids;
+        int limit = 0, lane = 0, row = 0, generated = 0;
+        llama_token token = 0;
+        bool done = false;
+    };
+    // The committed stream is never overwritten by speculation. Its prompt
+    // history remains valid on review, cancellation, mismatch or failed decode.
+    static constexpr int WIDTH = 4;
+    int committed = 0;
+    bool can_batch = false;
+    std::vector<Prediction> pending;
+    size_t cursor = 0;
+
+    Tokens tokenize(const std::string &prompt, int limit) const {
+        Tokens ids(capacity);
+        const int n = llama_tokenize(vocab, prompt.data(), static_cast<int>(prompt.size()),
+                                     ids.data(), capacity, false, true);
+        if (n < 1 || limit < 1 || limit > capacity - n) throw Error("MT context limit");
+        ids.resize(n);
+        return ids;
+    }
+
+    static int shared(const Tokens &a, const Tokens &b) {
+        int k = 0;
+        while (k < static_cast<int>(a.size()) && k+1 < static_cast<int>(b.size()) && a[k] == b[k]) ++k;
+        return k;
+    }
+
+    int add(int lane, llama_token token, llama_pos pos, bool output) {
+        const int idx = llama_batch_ext_add_token(batch.get(),lane,token);
+        if (idx < 0 || !llama_batch_ext_set_pos(batch.get(),idx,&pos) ||
+                !llama_batch_ext_set_output_logits(batch.get(),idx,output))
+            throw Error("Invalid MT batch");
+        return idx;
+    }
+
+    void process() {
+        check();
+        const int rc = llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get());
+        check();
+        if (rc != 0) throw Error("MT inference failed");
+    }
+
+    void decode(int lane, const llama_token *tokens, int n, int pos) {
         while (n > 0) {
-            check();
             const int count = std::min<int>(n, llama_n_batch(ctx.get()));
             llama_batch_ext_clear(batch.get());
-            for (int i = 0; i < count; ++i) {
-                const int idx = llama_batch_ext_add_token(batch.get(), 0, *tokens++);
-                const llama_pos at = pos++;
-                if (idx < 0 || !llama_batch_ext_set_pos(batch.get(), idx, &at) ||
-                        !llama_batch_ext_set_output_logits(batch.get(), idx, i + 1 == count))
-                    throw Error("Invalid MT batch");
-            }
-            const int rc = llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get());
-            check();
-            if (rc != 0) throw Error("MT inference failed");
+            for (int i = 0; i < count; ++i) add(lane, *tokens++, pos++, i+1 == count);
+            process();
             n -= count;
+        }
+    }
+
+    bool pick(int row, llama_token &token, std::string &text, int remaining) {
+        check();
+        const float *scores = llama_get_logits_ith(ctx.get(),row);
+        if (!scores) throw Error("MT logits unavailable");
+        token = first_max(scores,llama_vocab_n_tokens(vocab));
+        if (!std::isfinite(scores[token])) throw Error("Invalid MT logits");
+        if (llama_vocab_is_eog(vocab,token)) return true;
+        if (!remaining) throw Error("MT token limit");
+        char piece[4096];
+        const int len = llama_token_to_piece(vocab,token,piece,sizeof(piece),0,false);
+        if (len < 0) throw Error("Invalid MT token");
+        text.append(piece,len);
+        return false;
+    }
+
+    bool matches(const std::string &prompt, int limit) const {
+        return cursor < pending.size() && pending[cursor].limit == limit && pending[cursor].prompt == prompt;
+    }
+
+    void predict(std::vector<Prediction> &requests) {
+        std::lock_guard<std::mutex> lock(generation);
+        check();
+        if (!can_batch || requests.size() < 2 || requests.size() > WIDTH ||
+                matches(requests[0].prompt,requests[0].limit)) return;
+        pending.clear();
+        cursor = 0;
+        try {
+            int lane = 0;
+            for (auto &p : requests) {
+                p.ids = tokenize(p.prompt,p.limit);
+                if (p.ids.size() >= 256) return;
+                if (lane == committed) ++lane;
+                p.lane = lane++;
+            }
+            const auto mem = llama_get_memory(ctx.get());
+            const Tokens *prev = &prefix;
+            int src = committed;
+            std::vector<uint8_t> snapshot;
+            for (auto &p : requests) {
+                check();
+                const int keep = shared(*prev,p.ids);
+                // Preserve the exact original prefill order and chunk shape. The
+                // 64-row tiled attention kernel can differ from a short prefill.
+                if (keep) {
+                    // Copy only occupied KV cells; a full seq_cp would dirty
+                    // 64 MiB of private cache pages per lane even on short cues.
+                    const size_t size = llama_state_seq_get_size(ctx.get(),src);
+                    if (!size || size > (32u<<20)) return;
+                    snapshot.resize(size);
+                    if (llama_state_seq_get_data(ctx.get(),snapshot.data(),size,src) != size ||
+                        llama_state_seq_set_data(ctx.get(),snapshot.data(),size,p.lane) != size) return;
+                }
+                if (!llama_memory_seq_rm(mem,p.lane,keep,-1) ||
+                        llama_memory_seq_pos_max(mem,p.lane) != keep-1 ||
+                        (keep && llama_memory_seq_pos_min(mem,p.lane) != 0)) return;
+                decode(p.lane,p.ids.data()+keep,int(p.ids.size())-keep,keep);
+                p.done = pick(-1,p.token,p.text,p.limit);
+                src = p.lane;
+                prev = &p.ids;
+            }
+            // CPU attention switches to split-KV for single-stream lengths
+            // above 256. Only group one token per independent short stream.
+            for (;;) {
+                llama_batch_ext_clear(batch.get());
+                int active = 0;
+                for (auto &p : requests) {
+                    const int pos = int(p.ids.size())+p.generated;
+                    p.row = -1;
+                    if (p.done || pos >= 256) continue;
+                    p.row = add(p.lane,p.token,pos,true);
+                    ++active;
+                }
+                if (!active) break;
+                process();
+                for (auto &p : requests) if (p.row >= 0) {
+                    ++p.generated;
+                    p.done = pick(p.row,p.token,p.text,p.limit-p.generated);
+                }
+            }
+            for (auto &p : requests) while (!p.done) {
+                decode(p.lane,&p.token,1,int(p.ids.size())+p.generated);
+                ++p.generated;
+                p.done = pick(-1,p.token,p.text,p.limit-p.generated);
+            }
+            pending = std::move(requests);
+        } catch (const Cancelled &) {
+            throw;
+        } catch (...) {
+            // Optional lookahead failed. The caller still invokes generate()
+            // in original order, with any necessary retries in between.
+            check();
         }
     }
 
     std::string generate(const std::string &prompt, int limit) {
         std::lock_guard<std::mutex> lock(generation);
         check();
-        std::vector<llama_token> ids(capacity);
-        // Java owns the complete model-specific template, including BOS.
-        const int n = llama_tokenize(vocab, prompt.data(), static_cast<int>(prompt.size()),
-                                     ids.data(), capacity, false, true);
-        if (n < 1 || limit < 1 || limit > capacity - n) throw Error("MT context limit");
-        ids.resize(n);
+        if (matches(prompt,limit)) {
+            auto &p = pending[cursor++];
+            committed = p.lane;
+            prefix = std::move(p.ids);
+            std::string text = std::move(p.text);
+            if (cursor == pending.size()) pending.clear();
+            return text;
+        }
+        pending.clear();
+        Tokens ids = tokenize(prompt,limit);
         const auto memory = llama_get_memory(ctx.get());
-        // Keep only the common prompt prefix, always recomputing the last logits.
-        int keep = 0;
-        while (keep < n - 1 && keep < static_cast<int>(prefix.size()) && ids[keep] == prefix[keep])
-            ++keep;
-        if (!keep || !llama_memory_seq_rm(memory, 0, keep, -1) ||
-                llama_memory_seq_pos_max(memory, 0) != keep - 1 ||
-                llama_memory_seq_pos_min(memory, 0) != 0) {
-            llama_memory_clear(memory, false);
+        int keep = shared(prefix,ids);
+        if (!keep || !llama_memory_seq_rm(memory,committed,keep,-1) ||
+                llama_memory_seq_pos_max(memory,committed) != keep-1 ||
+                llama_memory_seq_pos_min(memory,committed) != 0) {
+            llama_memory_clear(memory,false);
             keep = 0;
         }
-        // If generation aborts, the next call must not reuse partially written state.
         prefix.clear();
-        decode(ids.data() + keep, n - keep, keep);
+        const int n = int(ids.size());
+        decode(committed,ids.data()+keep,n-keep,keep);
         std::string result;
-        for (int i = 0; ; ++i) {
-            check();
-            const float *scores = llama_get_logits_ith(ctx.get(), -1);
-            if (!scores) throw Error("MT logits unavailable");
-            const llama_token token = first_max(scores, llama_vocab_n_tokens(vocab));
-            if (!std::isfinite(scores[token])) throw Error("Invalid MT logits");
-            if (llama_vocab_is_eog(vocab, token)) {
-                prefix = std::move(ids);
-                return result;
-            }
-            if (i == limit) throw Error("MT token limit");
-            char piece[4096];
-            const int len = llama_token_to_piece(vocab, token, piece, sizeof(piece), 0, false);
-            if (len < 0) throw Error("Invalid MT token");
-            result.append(piece, len);
-            decode(&token, 1, n + i);
-        }
+        llama_token token;
+        for (int i=0; !pick(-1,token,result,limit-i); ++i) decode(committed,&token,1,n+i);
+        prefix = std::move(ids);
+        return result;
     }
 };
 
@@ -337,6 +480,35 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_hibiki_NativeMt_generate(
         if (out && n) env->SetByteArrayRegion(out, 0, n, reinterpret_cast<const jbyte *>(result.data()));
         return out;
     } catch (...) { handleFailure(env); return nullptr; }
+}
+
+extern "C" JNIEXPORT void JNICALL Java_app_hibiki_NativeMt_generateBatch(
+        JNIEnv *env, jclass, jlong handle, jobjectArray prompts, jintArray limits) {
+    try {
+        auto e = get(handle);
+        if (!e) throw Error("Closed MT session");
+        e->check();
+        if (!e->can_batch || !prompts || !limits) return;
+        const jsize n = env->GetArrayLength(prompts);
+        if (n < 2 || n > Engine::WIDTH || env->GetArrayLength(limits) != n) return;
+        jint caps[Engine::WIDTH];
+        env->GetIntArrayRegion(limits,0,n,caps);
+        if (env->ExceptionCheck()) return;
+        std::vector<Engine::Prediction> requests(n);
+        for (jsize i=0; i<n; ++i) {
+            auto input = static_cast<jbyteArray>(env->GetObjectArrayElement(prompts,i));
+            if (env->ExceptionCheck() || !input) return;
+            const jsize len = env->GetArrayLength(input);
+            if (len < 1 || len > 65536) return;
+            auto &p = requests[i];
+            p.prompt.resize(len);
+            env->GetByteArrayRegion(input,0,len,reinterpret_cast<jbyte *>(p.prompt.data()));
+            env->DeleteLocalRef(input);
+            if (env->ExceptionCheck()) return;
+            p.limit = caps[i];
+        }
+        e->predict(requests);
+    } catch (...) { handleFailure(env); }
 }
 
 extern "C" JNIEXPORT void JNICALL Java_app_hibiki_NativeMt_cancel(JNIEnv *env, jclass, jlong id) {

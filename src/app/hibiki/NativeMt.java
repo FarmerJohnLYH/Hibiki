@@ -4,24 +4,25 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CancellationException;
 import java.util.regex.Pattern;
 
-/** One local Hy-MT3 session per job. Only a common token prefix is cached. */
+/** One local Hy-MT3 session per job. Bounded lookahead never bypasses Java review. */
 public final class NativeMt implements Mt {
     static { System.loadLibrary("hibikimt"); }
     private static native long open(String path,long offset,int threads,int nCtx);
     private static native byte[] generate(long handle,byte[] formattedPrompt,int maxTokens);
+    private static native void generateBatch(long handle,byte[][] prompts,int[] limits);
     private static native void close(long handle);
     private static native void cancel(long handle);
     private static native long openExternal(String path,int threads,int nCtx);
     private final Gguf.Family family;
-    private final boolean builtin;
+    private final boolean builtin, batch;
     private volatile long handle;
     NativeMt(String path,Gguf.Family family,int threads){
-        this.family=family;builtin=false;
+        this.family=family;builtin=false;batch=false;
         handle=openExternal(path,threads,1024);
         if(handle==0)throw new IllegalStateException("MT initialization");
     }
     public NativeMt(String file,long offset,int threads){
-        family=Gguf.Family.HY;builtin=true;
+        family=Gguf.Family.HY;builtin=true;batch=threads>=3&&offset==0;
         handle=open(file,offset,threads,1024);
         if (handle==0) throw new IllegalStateException("MT initialization");
     }
@@ -139,12 +140,34 @@ public final class NativeMt implements Mt {
             return m.find()?jp.substring(0,m.end())+"、"+jp.substring(m.end()):jp;
         }
     }
+    private static int limit(String s){return Math.max(44,Math.min(320,s.length()*3+22));}
+    void prefetch(String[] sources,boolean english)throws InterruptedException{
+        if(!batch || sources.length<2 || sources.length>4)return;
+        if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+        long id=handle;
+        if(id==0)throw new CancellationException();
+        byte[][] prompts=new byte[sources.length][];
+        int[] limits=new int[sources.length];
+        int count=0;
+        for(String raw:sources){
+            String s=safe(raw);
+            if(!english)s=Review.spoken(s);
+            if(s.isEmpty()||s.length()>(english?260:135))break;
+            prompts[count]=family.prompt(DIRECT+s).getBytes(StandardCharsets.UTF_8);
+            limits[count++]=limit(s);
+            // A review prompt changes the next exact prefix. End the group
+            // here instead of decoding more text that might be discarded.
+            if(english ? English.NEG.matcher(s).find() :
+                    Review.issues(s,"")!=0 || Review.POLITE.matcher(s).find()) break;
+        }
+        if(count>=2)generateBatch(id,java.util.Arrays.copyOf(prompts,count),java.util.Arrays.copyOf(limits,count));
+    }
     private String infer(String s,String prompt)throws InterruptedException{
         if(Thread.currentThread().isInterrupted())throw new InterruptedException();
         long id=handle;
         if(id==0)throw new CancellationException();
         byte[] text=family.prompt(prompt+s).getBytes(StandardCharsets.UTF_8);
-        int cap=Math.max(44,Math.min(320,s.length()*3+22));
+        int cap=limit(s);
         try{
             String z=new String(generate(id,text,cap),StandardCharsets.UTF_8)
                 .replaceAll("[\\s\\p{Z}]+"," ").trim();

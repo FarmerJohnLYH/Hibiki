@@ -23,11 +23,15 @@ def validate(path, machine):
         raise ValueError("Missing LOAD")
     deps = subprocess.check_output(["readelf", "-dW", path], text=True)
     libs = set(re.findall(r"\(NEEDED\).*?\[([^]]+)\]", deps))
-    if not libs or libs - {"libc.so", "libm.so", "liblog.so", "libdl.so", "libandroid.so"}:
+    allowed={"libc.so", "libm.so", "liblog.so", "libdl.so", "libandroid.so"}
+    if machine==183:
+        allowed.add("libvulkan.so")
+        if "libvulkan.so" not in libs: raise ValueError("Missing ARM Vulkan backend")
+    if not libs or libs - allowed:
         raise ValueError(f"Unexpected runtime dependency {libs}")
     symbols = subprocess.check_output(["readelf", "--dyn-syms", "-W", path], text=True)
     public = set(re.findall(r"Java_app_hibiki_NativeMt_(\w+)", symbols))
-    if public != {"open", "openExternal", "generate", "cancel", "close"}:
+    if public != {"open", "openExternal", "generate", "generateBatch", "cancel", "close"}:
         raise ValueError(f"Incorrect JNI symbols {public}")
     print(f"{path.parent.name} {len(data)} B, LOAD {loads}, dependencies {sorted(libs)}, JNI {sorted(public)}")
     print(hashlib.sha256(data).hexdigest(), path.name)

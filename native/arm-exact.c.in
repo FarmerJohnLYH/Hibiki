@@ -45,3 +45,7 @@ static inline void accumulate_q6(int32x4_t acc[4], ggml_int8x16x4_t x,
     }
 
 @kernels@
+
+#include "@CMAKE_CURRENT_LIST_DIR@/experimental-prefill/q4-dual.h"
+int hibiki_has_dot(void);
+int hibiki_has_dot(void) { return has_sdot; }

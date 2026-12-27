@@ -1,4 +1,4 @@
-arm64-v8a 5182480 B, LOAD [16384, 16384, 16384], dependencies ['libc.so', 'libdl.so', 'liblog.so', 'libm.so'], JNI ['cancel', 'close', 'generate', 'open', 'openExternal']
-a4f1f09588551bd2ac31c7dc433cc15865cd9a2ae7344acd781669eb92ca3820 libhibikimt.so
-x86_64 5700632 B, LOAD [16384, 16384, 16384], dependencies ['libc.so', 'libdl.so', 'liblog.so', 'libm.so'], JNI ['cancel', 'close', 'generate', 'open', 'openExternal']
-67db3fb54bb2bd0f471d456ad43b82bf1cfce980765ec3aad256e212020f20ed libhibikimt.so
+arm64-v8a 5252064 B, LOAD [16384, 16384, 16384], dependencies ['libc.so', 'libdl.so', 'liblog.so', 'libm.so', 'libvulkan.so'], JNI ['cancel', 'close', 'generate', 'generateBatch', 'open', 'openExternal']
+f7eab8c60290c108ddce5079c73da9f3463a33591f8e6e11d21e0276f15dd3bb libhibikimt.so
+x86_64 5741000 B, LOAD [16384, 16384, 16384], dependencies ['libc.so', 'libdl.so', 'liblog.so', 'libm.so'], JNI ['cancel', 'close', 'generate', 'generateBatch', 'open', 'openExternal']
+682def10e49302728e4e0907cdbcb24778b3c7bf6eb290d4858dfae71dfd24e7 libhibikimt.so

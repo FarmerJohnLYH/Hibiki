@@ -456,7 +456,11 @@ public final class Job extends Service {
                     check();
                     String source=english?a.text:Phrases.forTranslation(a.text);
                     String s=cache.get(source);
-                    if(s==null){s=english?t.translateEnglish(source):t.translate(source);cache.put(source,s);}
+                    if(s==null){
+                        if(!external && t instanceof NativeMt)MtLookahead.prepare((NativeMt)t,jp,done,english,cache);
+                        s=english?t.translateEnglish(source):t.translate(source);
+                        cache.put(source,s);
+                    }
                     check();
                     if(s==null || s.trim().isEmpty() || (external && (s.contains("[日] ")||s.contains("[英] "))))throw new IOException("有对白未能翻译，请重新生成。");
                     Cue translatedCue=new Cue(a.startMs,a.endMs,s);

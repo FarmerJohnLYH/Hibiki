@@ -54,7 +54,10 @@ public class VideoBench {
             for(Cue c:jp){
                 String source=Phrases.forTranslation(c.text);
                 String text=cache.get(source);
-                if(text==null){text=t.translate(source);cache.put(source,text);}
+                if(text==null){
+                    if(!Boolean.getBoolean("hibiki.serial"))MtLookahead.prepare(t,jp,zh.size(),false,cache);
+                    text=t.translate(source);cache.put(source,text);
+                }
                 if(text.isBlank())throw new IOException("blank");
                 zh.add(new Cue(c.startMs,c.endMs,text));
                 if(zh.size()%10==0)time("translated_"+zh.size(),translation);
