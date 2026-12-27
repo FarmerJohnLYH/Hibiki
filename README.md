@@ -1,6 +1,6 @@
 # 离线视频字幕
 
-[下载 1.3.1 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.1/Hibiki-1.3.1.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.3.2 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.2/Hibiki-1.3.2.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
 
 - 失败任务会单独暂停，其他视频继续。解决原因后点「重试」，保留已经提交的识别分段和已译字幕。单文件已有成品但写入失败时保留「另存为」。
 - 首页或队列可导入视频文件夹，递归扫描子目录，每批最多 100 个。按各自目录跳过同名 SRT 和输出重名项，处理后可再次扫描。
@@ -30,6 +30,29 @@
 | [Hy-MT3.gguf](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.2/Hy-MT3.gguf) | 日英共用翻译，约 1.35 GB，可用自带模型替代 |
 
 从 1.1.6 起固定签名。后续同签名版本直接覆盖安装，不要卸载或清除数据。1.1.6 启用三语紫色播放图标。1.1.1 至 1.1.5 的公开包使用不同的临时证书，不能直接升级。迁移前请导出字幕并保留自带模型原文件。卸载会丢失私有模型、设置、目录授权和来源记录。
+
+## 1.3.2 日语长视频实测
+
+日本首相官邸记者会，5 分 57.525 秒。Haas 日语识别与 Hy-MT3 1.8B Q4_K_M，本地 Linux x86_64 主机，单视频、4 个翻译线程。从视频解码到写出 SRT，对照的是应用的核心处理流程，未在小米平板上计时。85 个识别片段合为 52 个翻译单元，输出 73 条字幕。两版的原文、译文、时间码与 SRT 文件逐字节相同，另有 64 条日英翻译样例一致。
+
+| 阶段 | 1.3.1 | 1.3.2 |
+| --- | ---: | ---: |
+| 视频解码 | 1.74 s | 1.66 s |
+| 日语识别 | 39.71 s | 49.26 s |
+| 翻译，含模型加载与关闭 | 156.57 s | 98.90 s |
+| 其中逐句推理与校验 | 156.05 s | 98.10 s |
+| 生成并写入 SRT | 34 ms | 23 ms |
+| 端到端总耗时 | 198.09 s | 149.89 s |
+| 整进程峰值 RSS | 2221 MiB | 1562 MiB |
+| 单跑翻译，逐句推理与校验 | 90.14 s | 82.58 s |
+| 单跑翻译，峰值 RSS | 1449 MiB | 1392 MiB |
+| 单跑翻译，采样匿名内存峰值 | 148 MiB | 92 MiB |
+
+整片按旧版、新版运行，单跑翻译按新版、旧版运行，后者使用完全相同的识别文本。每种条件各一次，共享主机波动明显，未改动的识别阶段也相差 9.55 秒。初测旧版逐句翻译曾用时 90.60 秒。无法把整片单轮差值全部归因于代码改动，单跑翻译更适合比较模型推理耗时。
+
+本版为翻译会话复用线程池，优化贪心选词，减少空闲内存驻留，并为支持 ASIMDDP 的 ARM64 设备增加精确整数点积内核。保留模型、精度、上下文长度与提示词。ARM 模拟器共完成 12288 次内核逐位对照。主机计时不体现 ARM 加速。没有达到 10 倍目标。
+
+[输入视频、计时口径与复现步骤](tests/VIDEO.md) · [原始计时与文件哈希](tests/results/video-1.3.2.txt)
 
 ## 1.3.1 保持输出一致的性能测试
 
@@ -178,7 +201,7 @@ Linux x86_64 主机，旧新版按 ABBA 顺序各跑两次取均值。每轮新�
 
 ## 从源码构建
 
-工具链为 Linux x86-64、JDK 21、Python 3.11 以上、Android SDK Platform 35、Build Tools 35.0.0、D8 8.13.25。可先构建原生库并从上游拉取固定权重，或使用 1.1.1 完整版 APK 恢复模型与原生库。首次从 Maven Central 获取应用依赖，也可加 --local-libs 指定已准备好的依赖目录。校验值在 inputs.sha256 中。原生代码可按 native/README.md 用 NDK r28c 重新编译，编译器或路径不同时产物可能不同。
+工具链为 Linux x86-64、JDK 21、Python 3.11 以上、Android SDK Platform 35、Build Tools 35.0.0、D8 8.13.25。先构建新版原生库或从本版 APK 解出两种 ABI 的 libhibikimt.so，再从上游拉取固定权重。1.1.1 完整版 APK 仅可用作模型来源。首次从 Maven Central 获取应用依赖，也可加 --local-libs 指定已准备好的依赖目录。校验值在 inputs.sha256 中。原生代码可按 native/README.md 用 NDK r28c 重新编译，编译器或路径不同时产物可能不同。
 
 ```bash
 export ANDROID_SDK_ROOT=/absolute/path/to/sdk

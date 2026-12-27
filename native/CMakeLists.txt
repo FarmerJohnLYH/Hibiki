@@ -64,3 +64,22 @@ file(CONFIGURE OUTPUT "${local_loader}" CONTENT "${loader_text}" @ONLY)
 set_source_files_properties("${upstream_loader}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY ON)
 set_source_files_properties("${local_loader}" TARGET_DIRECTORY llama PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 target_sources(llama PRIVATE "${local_loader}")
+
+# Fresh private CPU KV: preserve zero padding and capacity without eagerly
+# dirtying every page. Leave other memory types on their original path.
+if(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(memory_src "${LLAMA_SRC}/src/llama-memory.cpp")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${memory_src}")
+    file(READ "${memory_src}" memory_text)
+    string(FIND "${memory_text}" "ggml_backend_buffer_clear(buf.get(), 0);" where)
+    if(where EQUAL -1)
+        message(FATAL_ERROR "Unexpected llama-memory.cpp version")
+    endif()
+    string(REPLACE "ggml_backend_buffer_clear(buf.get(), 0);"
+        "init_hibiki_kv(buf.get(), no_alloc);" memory_text "${memory_text}")
+    set(kv_src "${CMAKE_CURRENT_BINARY_DIR}/hibiki-memory.cpp")
+    file(CONFIGURE OUTPUT "${kv_src}" CONTENT "#include \"llama-memory.h\"\n#include \"${CMAKE_CURRENT_LIST_DIR}/zero-kv.h\"\n${memory_text}" @ONLY)
+    set_source_files_properties("${memory_src}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY ON)
+    target_sources(llama PRIVATE "${kv_src}")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/arm-exact.cmake")

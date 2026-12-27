@@ -1,8 +1,13 @@
 // JNI entry points for packaged and isolated file-backed models. No network or model discovery.
 #include "llama.h"
 #include "gguf.h"
+#include "ggml-cpu.h"
+#include "exact-argmax.h"
 #include <jni.h>
 #include <fcntl.h>
+#if defined(__ANDROID__) || defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 #include <algorithm>
@@ -118,6 +123,8 @@ struct Engine {
     std::atomic<bool> cancelled{false};
     std::mutex generation;
     std::unique_ptr<llama_model, decltype(&llama_model_free)> model{nullptr, llama_model_free};
+    // Bound to this session only. Reverse destruction releases ctx before the pool.
+    std::unique_ptr<ggml_threadpool, decltype(&ggml_threadpool_free)> pool{nullptr, ggml_threadpool_free};
     std::unique_ptr<llama_context, decltype(&llama_free)> ctx{nullptr, llama_free};
     std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch{nullptr, llama_batch_ext_free};
     const llama_vocab * vocab = nullptr;
@@ -137,6 +144,15 @@ struct Engine {
             throw Error("Missing MT weights");
 
         if (external) inspect_external(file.get());
+        // ASR has been closed. Release free allocator pages once at the phase
+        // boundary before faulting in the model, never on a token or cue.
+        if (!external) {
+#if defined(__ANDROID__)
+            if (__builtin_available(android 28, *)) mallopt(M_PURGE, 0);
+#elif defined(__GLIBC__)
+            malloc_trim(0);
+#endif
+        }
         auto mp = llama_model_default_params();
         mp.check_tensors = external;
         mp.n_gpu_layers = 0;
@@ -164,6 +180,13 @@ struct Engine {
         cp.abort_callback_data = this;
         ctx.reset(llama_init_from_model(model.get(), cp));
         if (!ctx || !llama_get_memory(ctx.get())) throw Error("MT memory unavailable");
+        if (threads > 1) {
+            auto params = ggml_threadpool_params_default(threads);
+            // Short spin across successive decode steps, sleep during pauses.
+            params.poll = 2;
+            pool.reset(ggml_threadpool_new(&params));
+            if (pool) llama_attach_threadpool(ctx.get(), pool.get(), nullptr);
+        }
         batch.reset(llama_batch_ext_init(ctx.get()));
         if (!batch) throw Error("MT batch unavailable");
     }
@@ -219,9 +242,8 @@ struct Engine {
             check();
             const float *scores = llama_get_logits_ith(ctx.get(), -1);
             if (!scores) throw Error("MT logits unavailable");
-            const auto *best = std::max_element(scores, scores + llama_vocab_n_tokens(vocab));
-            if (!std::isfinite(*best)) throw Error("Invalid MT logits");
-            const llama_token token = static_cast<llama_token>(best - scores);
+            const llama_token token = first_max(scores, llama_vocab_n_tokens(vocab));
+            if (!std::isfinite(scores[token])) throw Error("Invalid MT logits");
             if (llama_vocab_is_eog(vocab, token)) {
                 prefix = std::move(ids);
                 return result;

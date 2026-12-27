@@ -1,0 +1,47 @@
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+
+#if defined(__ARM_FEATURE_DOTPROD) || defined(__ARM_FEATURE_MATMUL_INT8) || defined(__ARM_FEATURE_SVE)
+#error "The fallback must target baseline armv8-a"
+#endif
+#define ggml_vec_dot_q4_K_q8_K neon_ggml_vec_dot_q4_K_q8_K
+#define ggml_vec_dot_q6_K_q8_K neon_ggml_vec_dot_q6_K_q8_K
+#define ggml_vec_dot_q8_0_q8_0 neon_ggml_vec_dot_q8_0_q8_0
+#include "arch/arm/quants.c"
+#undef ggml_vec_dot_q4_K_q8_K
+#undef ggml_vec_dot_q6_K_q8_K
+#undef ggml_vec_dot_q8_0_q8_0
+
+static int has_sdot;
+__attribute__((constructor)) static void select_dot(void) {
+    has_sdot = (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
+}
+
+// Q8_0 scales each of four lanes *before* horizontal addition. Preserve
+// the pair grouping of ggml_vdotq_s32's baseline NEON emulation exactly.
+__attribute__((target("dotprod"),always_inline))
+static inline int32x4_t sdot_same_lanes(int32x4_t acc, int8x16_t a, int8x16_t b) {
+    const uint8x16_t order = {0,1,8,9,2,3,10,11,4,5,12,13,6,7,14,15};
+    return vdotq_s32(acc, vqtbl1q_s8(a, order), vqtbl1q_s8(b, order));
+}
+
+// Q4: 256*15*128*63 = 30,965,760. Q6 (including the zero-point term):
+// 256*(63+32)*128*128 = 398,458,880. All partials fit signed int32.
+// Keep four independent Q6 chains until the float conversion.
+__attribute__((target("dotprod"),always_inline))
+static inline void accumulate_q6(int32x4_t acc[4], ggml_int8x16x4_t x,
+                                 ggml_int8x16x4_t y, const int8_t *scale) {
+    for (int k=0; k<4; k++) {
+        int32x4_t dot = vdotq_s32(vdupq_n_s32(0), x.val[k], y.val[k]);
+        acc[k] = vmlaq_n_s32(acc[k], dot, scale[k]);
+    }
+}
+
+#define DISPATCH(fn) \
+    __typeof__(neon_##fn) fn; \
+    void fn(int n, float *s, size_t bs, const void *x, size_t bx, const void *y, size_t by, int nrc) { \
+        if (has_sdot) sdot_##fn(n,s,bs,x,bx,y,by,nrc); \
+        else neon_##fn(n,s,bs,x,bx,y,by,nrc); \
+    }
+
+@kernels@

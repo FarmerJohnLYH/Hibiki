@@ -1,0 +1,75 @@
+Hibiki 1.3.1 vs 1.3.2 | Linux x86_64 | 4 threads | Java 21 | ONNX Runtime 1.22.0
+hy3-18b/model.gguf: OK
+9762564f589f9fce2ae98bf46ef792e7c4c021e902a1dc7be2a63f9cb205b0f7  long.webm
+932214318e5bdd00b00dcbd2649e5d7f2344d23e07e18b6fff3088e7fa43bb3a  lib131/libhibikimt.so
+38650056cef667e1e3f3f7c804f6b802e018f0df80afee4be019c13131c1708e  app/native/out/linux/libhibikimt.so
+decode 1.744845 s
+samples 1866400 cues 25
+samples 3764800 cues 52
+samples 5684000 cues 84
+samples 5720282 cues 85
+ASR 39.712059 s
+MT_load 0.298959 s
+translated_10 52.401710 s
+translated_20 82.658135 s
+translated_30 117.940153 s
+translated_40 134.727021 s
+translated_50 154.782668 s
+MT_inference 156.048165 s
+MT_total 156.568808 s
+SRT 0.034380 s
+units 52 unique 51 blocks 73
+total 198.092638 s
+peak KiB 2273904 sampled maxima KiB {'RssAnon': 970408, 'RssFile': 1335140, 'VmRSS': 2274836} CPU seconds 661.494
+decode 1.661947 s
+samples 1866400 cues 25
+samples 3764800 cues 52
+samples 5684000 cues 84
+samples 5720282 cues 85
+ASR 49.260452 s
+MT_load 0.710526 s
+translated_10 34.871643 s
+translated_20 47.323144 s
+translated_30 66.050362 s
+translated_40 80.247718 s
+translated_50 96.858174 s
+MT_inference 98.095675 s
+MT_total 98.903954 s
+SRT 0.022707 s
+units 52 unique 51 blocks 73
+total 149.887285 s
+peak KiB 1599436 sampled maxima KiB {'RssAnon': 970176, 'RssFile': 1335148, 'VmRSS': 1600236} CPU seconds 448.49
+MT_load 0.363763 s
+translated_10 23.807163 s
+translated_20 35.382364 s
+translated_30 52.571374 s
+translated_40 66.814128 s
+translated_50 81.530379 s
+MT_inference 82.581896 s
+MT_total 83.123538 s
+SRT 0.040098 s
+units 52 unique 51 blocks 73
+total 83.180264 s
+peak KiB 1425812 sampled maxima KiB {'RssAnon': 93956, 'RssFile': 1332896, 'VmRSS': 1426884} CPU seconds 330.951
+MT_load 0.578220 s
+translated_10 25.248550 s
+translated_20 39.398551 s
+translated_30 57.672486 s
+translated_40 72.528814 s
+translated_50 88.971483 s
+MT_inference 90.138445 s
+MT_total 90.831920 s
+SRT 0.034429 s
+units 52 unique 51 blocks 73
+total 90.881979 s
+peak KiB 1483432 sampled maxima KiB {'RssAnon': 151544, 'RssFile': 1332916, 'VmRSS': 1484492} CPU seconds 354.126
+d6826565ec811319694c3254c4b3731c1d5b9b0e08c084637e30c59e27eaae47  old.rec
+ceb306cfac921be1a13032655424e6e3b3f7a9382e97393d789ceaeef8e70291  old.mt
+2362ddaf110d075b9719b77a70c95d7faaad6c91e585f42b9da226c95129842b  old.srt
+d6826565ec811319694c3254c4b3731c1d5b9b0e08c084637e30c59e27eaae47  new.rec
+ceb306cfac921be1a13032655424e6e3b3f7a9382e97393d789ceaeef8e70291  new.mt
+2362ddaf110d075b9719b77a70c95d7faaad6c91e585f42b9da226c95129842b  new.srt
+
+QEMU ARM kernel checks
+ASIMDDP=0, 6144 ARM rows bit-exact (Q4_K, Q6_K, Q8_0)
+ASIMDDP=1, 6144 ARM rows bit-exact (Q4_K, Q6_K, Q8_0)

@@ -1,0 +1,53 @@
+# Use the exact v1.2.0 kernels as templates. The fallback is the upstream
+# translation unit, including all unrelated kernels. Do not patch the checkout.
+if(NOT CMAKE_SCRIPT_MODE_FILE AND NOT (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a"))
+    return()
+endif()
+set(arm_quants "${LLAMA_SRC}/ggml/src/ggml-cpu/arch/arm/quants.c")
+file(SHA256 "${arm_quants}" digest)
+if(NOT digest STREQUAL "676ea3fcf6ba8e7890a4de6e7fd60be9c428b10d543bd242a86728d3f273a37e")
+    message(FATAL_ERROR "Review ARM dot product kernels before changing llama.cpp")
+endif()
+file(READ "${arm_quants}" source)
+set(kernels "")
+foreach(kind q4_K_q8_K q6_K_q8_K q8_0_q8_0)
+    set(fn "ggml_vec_dot_${kind}")
+    string(FIND "${source}" "void ${fn}(" begin)
+    string(SUBSTRING "${source}" ${begin} -1 suffix)
+    string(FIND "${suffix}" "\n}\n" end)
+    math(EXPR end "${end} + 2")
+    string(SUBSTRING "${suffix}" 0 ${end} kernel)
+    string(REPLACE "void ${fn}(" "static void sdot_${fn}(" kernel "${kernel}")
+    if(kind STREQUAL "q8_0_q8_0")
+        string(REPLACE "ggml_vdotq_s32(" "sdot_same_lanes(" kernel "${kernel}")
+    else()
+        # Each K-block dot is reduced to one integer before conversion to float.
+        string(REPLACE "ggml_vdotq_s32(" "vdotq_s32(" kernel "${kernel}")
+    endif()
+    # Keep the upstream unpacking, scale reconstruction and float operations.
+    # Fuse only the integer multiply-accumulates inside a 256-element block.
+    if(kind STREQUAL "q4_K_q8_K")
+        foreach(k 1 2)
+            math(EXPR off "${k}-1")
+            string(REPLACE "int32_t sumi${k} = 0;" "int32x4_t sumi${k} = mzero;" kernel "${kernel}")
+            string(REPLACE "sumi${k} += vaddvq_s32(p${k}) * scales[2*j+${off}];"
+                "sumi${k} = vmlaq_n_s32(sumi${k},p${k},scales[2*j+${off}]);" kernel "${kernel}")
+        endforeach()
+        string(REPLACE "d * (sumi1 + sumi2)" "d * vaddvq_s32(vaddq_s32(sumi1,sumi2))" kernel "${kernel}")
+    elseif(kind STREQUAL "q6_K_q8_K")
+        string(REPLACE "int32_t isum = 0;" "int32x4_t acc[4] = {vzero,vzero,vzero,vzero};" kernel "${kernel}")
+        string(REGEX REPLACE "isum [+]= vaddvq_s32[(]vdotq_s32[(]vzero, q6bytes[^;]*;"
+            "accumulate_q6(acc,q6bytes,q8bytes,scale);" kernel "${kernel}")
+        string(REPLACE "isum - 32 * isum_mins"
+            "vaddvq_s32(vaddq_s32(vaddq_s32(acc[0],acc[1]),vaddq_s32(acc[2],acc[3]))) - 32 * isum_mins"
+            kernel "${kernel}")
+    endif()
+    string(APPEND kernels "__attribute__((target(\"dotprod\"),noinline))\n${kernel}\nDISPATCH(${fn})\n")
+endforeach()
+set(dispatch "${CMAKE_CURRENT_BINARY_DIR}/arm-exact.c")
+configure_file("${CMAKE_CURRENT_LIST_DIR}/arm-exact.c.in" "${dispatch}" @ONLY)
+if(NOT CMAKE_SCRIPT_MODE_FILE)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${arm_quants}")
+    set_source_files_properties("${arm_quants}" TARGET_DIRECTORY ggml-cpu PROPERTIES HEADER_FILE_ONLY ON)
+    target_sources(ggml-cpu PRIVATE "${dispatch}")
+endif()
