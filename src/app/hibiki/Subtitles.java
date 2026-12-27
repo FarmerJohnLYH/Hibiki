@@ -17,6 +17,13 @@ public final class Subtitles {
     private static final java.util.regex.Pattern SEPARATOR =
             java.util.regex.Pattern.compile("[\\p{P}\\p{Z}\\s~～]+");
 
+    private static final java.util.regex.Pattern SPACES =
+            java.util.regex.Pattern.compile("[\\s\\p{Z}]+");
+    private static String cleanLine(String line) {
+        if(line.indexOf('\'')>=0||line.indexOf('’')>=0)
+            line=APOSTROPHE.matcher(line).replaceAll("");
+        return SEPARATOR.matcher(line).replaceAll(" ").trim();
+    }
     static String cleanSrt(String serialized) {
         StringBuilder result = new StringBuilder();
         int number = 0;
@@ -24,8 +31,7 @@ public final class Subtitles {
             String[] lines = block.split(NL);
             boolean started = false;
             for (int i = 2; i < lines.length; i++) {
-                String joined = APOSTROPHE.matcher(lines[i]).replaceAll("");
-                String body = SEPARATOR.matcher(joined).replaceAll(" ").trim();
+                String body = cleanLine(lines[i]);
                 if (body.isEmpty()) continue;
                 if (!started) {
                     result.append(++number).append(NL).append(lines[1]).append(NL);
@@ -39,11 +45,13 @@ public final class Subtitles {
     }
 
     /** Keeps ASR order. Encode this result as UTF-8 when writing the file. */
-    public static String srt(List<Cue> cues) {
+    public static String srt(List<Cue> cues) { return render(cues,false); }
+    static String export(List<Cue> cues) { return render(cues,true); }
+    private static String render(List<Cue> cues,boolean clean) {
         List<Cue> items = new ArrayList<>();
         for (Cue c : cues) {
             if (c == null) continue;
-            String text = c.text.replaceAll("[\\s\\p{Z}]+", " ").trim();
+            String text = SPACES.matcher(c.text).replaceAll(" ").trim();
             if (text.isEmpty()) continue;
             long from = Math.max(0, c.startMs);
             long to = Math.max(from + 1, c.endMs);
@@ -68,6 +76,7 @@ public final class Subtitles {
         StringBuilder out = new StringBuilder();
         long end = 0;
         int number = 1;
+        BreakIterator chars=BreakIterator.getCharacterInstance(Locale.ROOT);
         for (int i = 0; i < items.size(); i++) {
             Cue cue = items.get(i);
             long start = Math.max(cue.startMs, end);
@@ -76,7 +85,7 @@ public final class Subtitles {
                 long next = items.get(i + 1).startMs;
                 if (next > start) end = Math.min(next, Math.max(end, start + MIN_MS));
             }
-            Caption line = new Caption(cue.text);
+            Caption line = new Caption(cue.text,chars);
             int n = line.last;
             long duration = end - start;
             // Avoid both a wall of text and a series of unreadably short flashes.
@@ -92,14 +101,26 @@ public final class Subtitles {
                     stop = start + Math.round(share * (end - start));
                     stop = Math.min(end - (remaining - 1L) * MIN_MS, Math.max(start + MIN_MS, stop));
                 }
-                out.append(number++).append(NL).append(stamp(start)).append(" --> ")
-                        .append(stamp(stop)).append(NL);
-                if (line.width[b] - line.width[a] > ROW) {
+                String first="",last;
+                boolean wrap=line.width[b] - line.width[a] > ROW;
+                if (wrap) {
                     int split = line.cut(a, b, 2);
-                    out.append(line.part(a, split)).append(NL);
-                    a = split;
+                    first=line.part(a,split);
+                    a=split;
                 }
-                out.append(line.part(a, b)).append(NL).append(NL);
+                last=line.part(a,b);
+                if(clean){
+                    if(last.isEmpty()||(wrap&&first.isEmpty()))return cleanSrt(srt(cues));
+                    if(!first.isEmpty())first=cleanLine(first);
+                    last=cleanLine(last);
+                }
+                if(!clean||!first.isEmpty()||!last.isEmpty()){
+                    out.append(number++).append(NL).append(stamp(start)).append(" --> ")
+                        .append(stamp(stop)).append(NL);
+                    if(!first.isEmpty()||(!clean&&wrap))out.append(first).append(NL);
+                    if(!last.isEmpty()||!clean)out.append(last).append(NL);
+                    out.append(NL);
+                }
                 a = b;
                 start = stop;
             }
@@ -107,9 +128,19 @@ public final class Subtitles {
         return out.toString();
     }
 
-    private static String stamp(long ms) {
-        return String.format(Locale.ROOT, "%02d:%02d:%02d,%03d",
-                ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
+    static String stamp(long ms) {
+        long hours=ms/3600000;
+        int m=(int)(ms/60000%60),s=(int)(ms/1000%60),f=(int)(ms%1000);
+        StringBuilder out=new StringBuilder(12);
+        if(hours<10)out.append('0');
+        out.append(hours).append(':');
+        if(m<10)out.append('0');
+        out.append(m).append(':');
+        if(s<10)out.append('0');
+        out.append(s).append(',');
+        if(f<100)out.append('0');
+        if(f<10)out.append('0');
+        return out.append(f).toString();
     }
 
     private static boolean asciiWord(int cp) {
@@ -121,11 +152,10 @@ public final class Subtitles {
         final int[] offsets, width;
         int last;
 
-        Caption(String text) {
+        Caption(String text,BreakIterator chars) {
             this.text = text;
             offsets = new int[text.length() + 1];
             width = new int[offsets.length];
-            BreakIterator chars = BreakIterator.getCharacterInstance(Locale.ROOT);
             chars.setText(text);
             for (int p = chars.next(); p != BreakIterator.DONE; p = chars.next()) {
                 int cp = text.codePointAt(offsets[last]);

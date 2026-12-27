@@ -77,6 +77,6 @@ final class SrtInput {
         return out.toString();
     }
     private static String time(long t){
-        return String.format(Locale.ROOT,"%02d:%02d:%02d,%03d",t/3600000,t/60000%60,t/1000%60,t%1000);
+        return Subtitles.stamp(t);
     }
 }

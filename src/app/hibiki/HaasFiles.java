@@ -141,16 +141,31 @@ final class HaasFiles {
     }
 
 
+    private void verifyOnce(File dir)throws IOException, InterruptedException {
+        String[] now=inspect(dir);
+        if(dir.equals(verified)&&Arrays.equals(stamps,now))return;
+        validate(dir);
+        if(!Arrays.equals(now,inspect(dir)))throw new IOException(DAMAGED);
+        verified=dir;
+        stamps=now;
+    }
+
+    // Read only. Normal prepare still handles missing or invalid packs.
+    static void preverifyTranslation(File root){
+        synchronized(MT){
+            try{MT.verifyOnce(new File(root,MT.name));}
+            catch(InterruptedException e){Thread.currentThread().interrupt();}
+            catch(IOException|SecurityException ignored){}
+        }
+    }
+
     private File loadOrCopy(File privateDir, Source source) throws IOException, InterruptedException {
         File dir = new File(privateDir, name);
         File tmp = new File(privateDir, name + ".partial");
         if (Files.exists(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             try {
                 // Only trust the unchanged app-private copy within the lifetime of this process.
-                String[] now = inspect(dir);
-                if (!dir.equals(verified) || !Arrays.equals(stamps, now)) validate(dir);
-                verified = dir;
-                stamps = now;
+                verifyOnce(dir);
                 return dir;
             } catch (IOException invalid) {
                 HaasAsr.check();

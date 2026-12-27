@@ -21,7 +21,7 @@ final class HaasBeam {
     private static final int ADVANCES=5; // 0..4
     private static final Set<String> PREDICT=new LinkedHashSet<>(Arrays.asList(
         "decoder_projected","next_decoder_state"));
-    private static final Set<String> SCORE=new LinkedHashSet<>(Arrays.asList("label_logits","duration"));
+
 
     // A prefix pending evaluation references a materialized parent, never a chain of states.
     private static final class Node {
@@ -112,9 +112,13 @@ final class HaasBeam {
         ring.get(0).put("",new Path("",new Node(null,BLANK),0,0,null));
         IntBuffer label=ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()).asIntBuffer();
         FloatBuffer frame=floats(DIM);
+        FloatBuffer logits=floats(BLANK+1);
+        IntBuffer duration=ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()).asIntBuffer();
         FloatBuffer initial=projected.duplicate();
         initial.limit(DIM);
         try(OnnxTensor enc=OnnxTensor.createTensor(env,frame,new long[]{1,DIM});
+            OnnxTensor logitOut=OnnxTensor.createTensor(env,logits,new long[]{1,BLANK+1});
+            OnnxTensor durationOut=OnnxTensor.createTensor(env,duration,new long[]{1});
             OnnxTensor first=OnnxTensor.createTensor(env,initial,new long[]{1,DIM});
             OnnxTensor prev=OnnxTensor.createTensor(env,label,new long[]{1});
             OnnxTensor mode=OnnxTensor.createTensor(env,IntBuffer.wrap(new int[]{0}),new long[]{1});
@@ -122,10 +126,13 @@ final class HaasBeam {
             Map<String,OnnxTensor> pred=new HashMap<>(),score=new HashMap<>();
             pred.put("label",prev);pred.put("mode",mode);pred.put("encoded_projected",first);
             score.put("encoded_projected",enc);
+            Map<String,OnnxTensor> outputs=new LinkedHashMap<>();
+            outputs.put("label_logits",logitOut);outputs.put("duration",durationOut);
             for(int t=0;t<frames;t++){
                 Map<String,Path> layer=ring.set(t%ADVANCES,new LinkedHashMap<String,Path>());
                 if(layer.isEmpty())continue;
-                for(int j=0;j<DIM;j++)frame.put(j,projected.get(t*DIM+j));
+                projected.limit((t+1)*DIM).position(t*DIM);
+                frame.clear();frame.put(projected);
                 for(int r=0;r<MAX_SYMBOLS&&!layer.isEmpty();r++){
                     check();
                     Map<String,Path> stay=new LinkedHashMap<>();
@@ -141,12 +148,10 @@ final class HaasBeam {
                             n.state=step.run(pred,PREDICT);n.parent=null;live.add(n);
                         }
                         score.put("decoder_projected",tensor(n.state,"decoder_projected"));
-                        int delta;
-                        try(OrtSession.Result y=joint.run(score,SCORE)){
-                            delta=scalar(y,"duration");
-                            if(delta<0||delta>=ADVANCES)throw new IOException("Invalid Haas duration");
-                            rank(tensor(y,"label_logits").getFloatBuffer());
-                        }
+                        joint.run(score,outputs).close();
+                        int delta=duration.get(0);
+                        if(delta<0||delta>=ADVANCES)throw new IOException("Invalid Haas duration");
+                        rank(logits);
                         for(int j=0;j<2&&probs[j]>=probs[0]-CUT;j++){
                             int id=ids[j];
                             int to=Math.min(frames,t+Math.max(id==BLANK||r==MAX_SYMBOLS-1?1:0,delta));

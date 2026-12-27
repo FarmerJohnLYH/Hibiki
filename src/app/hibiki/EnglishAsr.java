@@ -44,25 +44,10 @@ final class EnglishAsr implements AutoCloseable {
         String text;final long start;long end;
         Word(String s,long p){text=s;start=p;end=p+120;}
     }
-    private static int best(float[] scores){
+    private static int best(FloatBuffer scores){
         int best=0;
-        for(int j=3;j<scores.length;j++)if(scores[j]>scores[best])best=j;
+        for(int j=3;j<scores.capacity();j++)if(scores.get(j)>scores.get(best))best=j;
         return best;
-    }
-    private float[] history(long prev,long last)throws OrtException{
-        try(OnnxTensor y=OnnxTensor.createTensor(env,new long[][]{{prev,last}});
-            OrtSession.Result out=decoder.run(Collections.singletonMap("y",y))){
-            return ((float[][])out.get(0).getValue())[0];
-        }
-    }
-    private int next(float[] frame,float[] state)throws OrtException{
-        try(OnnxTensor row=OnnxTensor.createTensor(env,FloatBuffer.wrap(frame),new long[]{1,512});
-            OnnxTensor d=OnnxTensor.createTensor(env,FloatBuffer.wrap(state),new long[]{1,512})){
-            Map<String,OnnxTensor> in=new HashMap<>();in.put("encoder_out",row);in.put("decoder_out",d);
-            try(OrtSession.Result res=joiner.run(in)){
-                return best(((float[][])res.get(0).getValue())[0]);
-            }
-        }
     }
     private void window(float[] samples,int a,int b,long origin,List<Word> words)throws Exception{
         double energy=0;
@@ -70,26 +55,47 @@ final class EnglishAsr implements AutoCloseable {
         if(b-a<400 || energy<1e-10*(b-a))return;
         float[] feats=fbank.features(samples,a,b);
         int frames=feats.length/80;
-        float[][] enc;
+        FloatBuffer enc;
         try(OnnxTensor x=OnnxTensor.createTensor(env,FloatBuffer.wrap(feats),new long[]{1,frames,80});
             OnnxTensor n=OnnxTensor.createTensor(env,new long[]{frames})){
             Map<String,OnnxTensor> args=new HashMap<>();args.put("x",x);args.put("x_lens",n);
             try(OrtSession.Result r=encoder.run(args)){
-                enc=((float[][][])r.get(0).getValue())[0];
+                enc=((OnnxTensor)r.get(0)).getFloatBuffer();
             }
         }
-        int last=0;float[] state=history(-1,0);
-        Word word=null;
-        for(int t=0;t<enc.length;t++){
-            check();
-            int id=next(enc[t],state);
-            if(id<3)continue;
-            state=history(last,id);last=id;
-            String s=vocab[id];long at=origin+a/16+t*40L;
-            if(s.isEmpty())continue;
-            if(word==null||s.startsWith(" ")){
-                word=new Word(s.trim(),at);words.add(word);
-            }else{word.text+=s;word.end=at+120;}
+        // Window-local pinned tensors. A blank frame reuses the exact decoder output.
+        FloatBuffer frame=HaasAsr.floats(512),scores=HaasAsr.floats(vocab.length);
+        LongBuffer labels=ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder()).asLongBuffer();
+        try(OnnxTensor y=OnnxTensor.createTensor(env,labels,new long[]{1,2});
+            OnnxTensor state=OnnxTensor.createTensor(env,HaasAsr.floats(512),new long[]{1,512});
+            OnnxTensor row=OnnxTensor.createTensor(env,frame,new long[]{1,512});
+            OnnxTensor logits=OnnxTensor.createTensor(env,scores,new long[]{1,vocab.length})){
+            Map<String,OnnxTensor> input=Collections.singletonMap("y",y);
+            Map<String,OnnxTensor> history=Collections.singletonMap("decoder_out",state);
+            Map<String,OnnxTensor> joint=new HashMap<>();
+            joint.put("encoder_out",row);joint.put("decoder_out",state);
+            Map<String,OnnxTensor> output=Collections.singletonMap("logit",logits);
+            labels.put(0,-1).put(1,0);
+            Word word=null;
+            boolean changed=true;
+            for(int t=0;enc.hasRemaining();t++){
+                check();
+                if(changed)decoder.run(input,history).close();
+                frame.clear();
+                enc.limit(enc.position()+512);
+                frame.put(enc);
+                enc.limit(enc.capacity());
+                joiner.run(joint,output).close();
+                int id=best(scores);
+                changed=id>=3;
+                if(!changed)continue;
+                labels.put(0,labels.get(1)).put(1,id);
+                String s=vocab[id];long at=origin+a/16+t*40L;
+                if(s.isEmpty())continue;
+                if(word==null||s.startsWith(" ")){
+                    word=new Word(s.trim(),at);words.add(word);
+                }else{word.text+=s;word.end=at+120;}
+            }
         }
     }
     // One translation unit may span several SRT lines. Keep dependent words with their clause.

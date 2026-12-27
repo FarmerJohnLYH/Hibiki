@@ -486,6 +486,7 @@ public final class Job extends Service {
             return stat.st_size+":"+stat.st_mtime;
         }catch(Exception e){throw new IOException("读取失败，请检查源目录授权",e);}
     }
+    private final java.util.concurrent.atomic.AtomicBoolean verifying=new java.util.concurrent.atomic.AtomicBoolean();
     private Result generate(Uri u,long duration)throws Exception{
             int id=taskId();
             ResumeStore.Point saved=id<0?new ResumeStore.Point():store.point(id);
@@ -500,6 +501,10 @@ public final class Job extends Service {
             if(!srtInput&&duration<=0)duration=FilesIO.duration(this,u);
             if(id>=0&&duration>0)estimate().duration=duration;
             report(srtInput?"正在读取字幕":"正在读取音轨",-1);
+            if(!original&&!srtInput&&!saved.complete&&!Models.active(this)&&verifying.compareAndSet(false,true)){
+                java.io.File root=getNoBackupFilesDir();
+                if(root!=null)metadata.execute(()->HaasFiles.preverifyTranslation(root));
+            }
             List<Cue> jp=srtInput?SrtInput.read(getContentResolver().openInputStream(u)):recognize(u,duration,english);
             check();
             if(jp.isEmpty())throw new IOException("没有识别到对白，请检查所选语言和音轨。");
@@ -529,7 +534,7 @@ public final class Job extends Service {
                 }
             }else zh=translate(jp,false,english);
             report("整理时间轴",99);
-            String text=Subtitles.cleanSrt(srtInput?SrtInput.write(zh):Subtitles.srt(zh));
+            String text=srtInput?Subtitles.cleanSrt(SrtInput.write(zh)):Subtitles.export(zh);
             if(text.trim().isEmpty())throw new IOException("没有生成有效字幕。");
             check();
             String finalMsg=choice==0?(english?"英语 · ":"日语 · "):"";

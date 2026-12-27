@@ -1,6 +1,6 @@
 # 离线视频字幕
 
-[下载 1.3.0 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.0/Hibiki-1.3.0.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.3.1 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.1/Hibiki-1.3.1.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
 
 - 失败任务会单独暂停，其他视频继续。解决原因后点「重试」，保留已经提交的识别分段和已译字幕。单文件已有成品但写入失败时保留「另存为」。
 - 首页或队列可导入视频文件夹，递归扫描子目录，每批最多 100 个。按各自目录跳过同名 SRT 和输出重名项，处理后可再次扫描。
@@ -30,6 +30,30 @@
 | [Hy-MT3.gguf](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.1.2/Hy-MT3.gguf) | 日英共用翻译，约 1.35 GB，可用自带模型替代 |
 
 从 1.1.6 起固定签名。后续同签名版本直接覆盖安装，不要卸载或清除数据。1.1.6 启用三语紫色播放图标。1.1.1 至 1.1.5 的公开包使用不同的临时证书，不能直接升级。迁移前请导出字幕并保留自带模型原文件。卸载会丢失私有模型、设置、目录授权和来源记录。
+
+## 1.3.1 保持输出一致的性能测试
+
+日英识别复用每个窗口的 ONNX 张量。首次使用默认翻译模型时，后台校验模型与视频识别并行，翻译入口仍检查文件状态。视频字幕排版和去标点一次完成。模型权重、搜索参数、翻译提示和断点格式不变。
+
+| 输入 | 1.3.0 识别 | 1.3.1 识别 | 1.3.0 总耗时 | 1.3.1 总耗时 |
+| --- | ---: | ---: | ---: | ---: |
+| 日语 24.66 秒，2 个翻译单元 | 8.05 s | 4.50 s | 18.51 s | 10.17 s |
+| 英语 23.34 秒，3 个翻译单元 | 1.92 s | 1.46 s | 11.66 s | 9.10 s |
+
+Linux x86_64 主机，旧新版按 ABBA 顺序各跑两次取均值。每轮新进程先日后英，日语包含首次 Hy-MT3 文件校验，英语复用校验结果。总耗时从内存中的单声道 16 kHz PCM 起算，到写出 SRT 为止，不含视频解码、系统文件授权、队列和数据库。旧版日语总耗时 16.69–20.33 秒，新版 10.15–10.19 秒。样本小，主机负载有波动，无法据此判断平板长视频速度或纯翻译推理提速。
+
+四轮的识别文本、译文、时间码和最终 SRT 逐字节一致。另对比 64 条日英翻译和 10000 条随机字幕，结果一致。单测 1 万条字幕排版和清洗，耗时从 204.6 ms 降到 147.9 ms。每进程预热 4 次取后 7 次中位数，ABBA 两轮取均值，不含磁盘写入。
+
+<details><summary>复现对照</summary>
+
+在仓库根目录执行 `bash tests/exact.sh ja.raw en.raw`。BASE 指向 1.3.0 源码目录（98dc365），ORT_JAR 指向桌面 ONNX Runtime 1.22.0，ANDROID_JAR 指向 API 35，MT_NATIVE 为 Linux 版 libhibikimt.so 所在目录，GGUF 指向默认 Hy-MT3 文件。以上均为环境变量，识别模型按原结构放入 assets/asr 和 assets/english。脚本使用临时副本校验翻译模型，需预留 1.5 GB。
+
+分别将以下两组音频按顺序转成 16 kHz 单声道 f32le 裸流后拼接，每段用 `ffmpeg -i input.wav -ar 16000 -ac 1 -f f32le -`。
+
+- [FLEURS 日语](https://huggingface.co/datasets/google/fleurs/tree/main/data/ja_jp/audio) test.tar.gz 中的 10020345318418093976.wav 和 10086073819084529371.wav，ja.raw SHA-256 为 `11db27105af97063052a82feedb7dbd6b0e72e60d2eb347a4df361cc7ed1c760`。
+- [Zipformer 英语](https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/tree/11a70a47ec5fd969c17b8d0818681d222a147781/test_wavs) 0.wav 和 1.wav，en.raw SHA-256 为 `aa61ef512c6e0ea56aa383af36ca7af425d430bcb73e2e199933a127e99b77d3`。
+
+</details>
 
 ## 多视频与已有字幕
 
