@@ -51,7 +51,8 @@ def prepare():
     for abi in ABIS:
         native = TMP / "lib" / abi
         shutil.copyfile(Path("native/out") / abi / "libhibikimt.so", native / "libhibikimt.so")
-        for so in ("libhibikimt.so", "libonnxruntime.so", "libonnxruntime4j_jni.so"):
+        shutil.copyfile(Path("native/out") / abi / "libhibikimedia.so", native / "libhibikimedia.so")
+        for so in ("libhibikimedia.so", "libhibikimt.so", "libonnxruntime.so", "libonnxruntime4j_jni.so"):
             check_elf(native / so, abi)
 
 

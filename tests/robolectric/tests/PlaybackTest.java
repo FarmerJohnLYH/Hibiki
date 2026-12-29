@@ -73,6 +73,30 @@ public class PlaybackTest {
             assertFalse(file.isClickable());assertEquals(0,file.getPaintFlags()&android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         }finally{Job.reset();Job.subtitles=false;fixture.delete();}
     }
+    @Test public void alwaysChooseWhenMxUnavailable(){
+        List<Intent> calls=new ArrayList<>();
+        Activity a=new Activity(){
+            public void startActivity(Intent i){
+                calls.add(i);
+                if(i.getPackage()!=null)throw new ActivityNotFoundException();
+            }
+        };
+        Uri video=Uri.parse("content://provider/movie"), sub=Uri.parse("content://provider/sub");
+        Intent view=new Intent(Intent.ACTION_VIEW).setDataAndType(video,"video/mp4")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);view.setClipData(ClipData.newRawUri("sub",sub));
+        assertTrue(Playback.launch(a,view));
+        assertEquals(3,calls.size());
+        Intent chooser=calls.get(2);
+        assertEquals(Intent.ACTION_CHOOSER,chooser.getAction());
+        Intent target=chooser.getParcelableExtra(Intent.EXTRA_INTENT);
+        assertNull(target.getPackage());
+        assertEquals(Intent.ACTION_VIEW,target.getAction());
+        assertEquals(video,target.getData());
+        assertEquals(sub,target.getClipData().getItemAt(0).getUri());
+        assertEquals(video,chooser.getClipData().getItemAt(0).getUri());
+        assertEquals(sub,chooser.getClipData().getItemAt(1).getUri());
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,chooser.getFlags()&3);
+    }
     @Test public void freeAndSystemFallback(){
         List<String> packages=new ArrayList<>();
         Activity fake=new Activity(){

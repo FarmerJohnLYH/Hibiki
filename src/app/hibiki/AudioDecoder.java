@@ -40,28 +40,55 @@ public final class AudioDecoder {
         // Only count PCM actually accepted by the caller. The resampler may
         // still hold a partial block when the platform codec service fails.
         final class Delivery implements Sink {
-            long delivered, discard;
+            long delivered, discard; boolean inSink;
             public void write(float[] buffer, int count) throws Exception {
                 int skip = (int)Math.min(discard, count);
                 discard -= skip;
                 if (skip == count) return;
                 if (skip > 0) System.arraycopy(buffer, skip, buffer, 0, count-skip);
+                inSink=true;
                 sink.write(buffer, count-skip);
+                inSink=false;
                 delivered += count-skip;
             }
         }
         Delivery delivery = new Delivery();
         delivery.discard=offset-base*RATE;
         try {
-            decodeOnce(ctx, uri, delivery, true, english,base);
-            if(delivery.discard!=0)throw new IOException("源音轨短于已保存进度");
-        } catch (RetryableCodecFailure first) {
+            try {
+                decodeOnce(ctx, uri, delivery, true, english,base);
+                if(delivery.discard!=0)throw new IOException("源音轨短于已保存进度");
+            } catch (RetryableCodecFailure first) {
+                checkCancelled();
+                Thread.sleep(350);
+                delivery.discard = offset-base*RATE+delivery.delivered;
+                decodeOnce(ctx, uri, delivery, false, english,base);
+                if (delivery.discard != 0) throw new IOException("备用音轨长度异常，请检查文件。");
+            }
+        } catch(IOException | IllegalArgumentException | IllegalStateException primary){
+            if(primary.getCause() instanceof SecurityException || delivery.inSink || delivery.delivered!=0)throw primary;
             checkCancelled();
-            Thread.sleep(350);
-            delivery.discard = offset-base*RATE+delivery.delivered;
-            decodeOnce(ctx, uri, delivery, false, english,base);
-            if (delivery.discard != 0) throw new IOException("备用音轨长度异常，请检查文件。");
+            delivery.discard=offset;
+            android.content.res.AssetFileDescriptor source;
+            try{
+                Software.load();
+                source=ctx.getContentResolver().openAssetFileDescriptor(uri,"r");
+            }catch(IOException | RuntimeException | LinkageError unavailable){throw primary;}
+            try(android.content.res.AssetFileDescriptor file=source){
+                if(file==null)throw primary;
+                Timeline timeline=new Timeline(delivery);
+                Software.decode(file.getParcelFileDescriptor().getFd(),file.getStartOffset(),file.getLength(),english,timeline);
+                timeline.finish();
+                if(delivery.discard!=0)throw new IOException("源音轨短于已保存进度");
+            }catch(LinkageError e){throw primary;}
         }
+    }
+
+    static final class Software {
+        static {System.loadLibrary("hibikimedia");}
+        static void load(){}
+        static native void decode(int fd,long start,long length,boolean english,Timeline timeline)throws Exception;
+
     }
 
     private static final class RetryableCodecFailure extends IOException {

@@ -42,6 +42,6 @@ with ZipFile(sys.argv[1]) as z, open(sys.argv[1],"rb") as binary:
                 assert binary.read(4)==b'GGUF'
                 print("GGUF_offset",offset)
             else:assert binary.read(4)==b'\x7fELF'
-    assert libs=={'lib/'+abi+'/'+n for abi in ('arm64-v8a','x86_64') for n in ('libhibikimt.so','libonnxruntime.so','libonnxruntime4j_jni.so')}
+    assert libs=={'lib/'+abi+'/'+n for abi in ('arm64-v8a','x86_64') for n in ('libhibikimedia.so','libhibikimt.so','libonnxruntime.so','libonnxruntime4j_jni.so')}
     assert not any(n.lower().endswith(('.p12','.jks','.keystore','pass.txt')) for n in z.namelist())
 print("Models, libraries, layout and integrity verified")

@@ -34,7 +34,7 @@ final class FolderVideos {
                     if(Document.MIME_TYPE_DIR.equals(mime))todo.add(child);
                     else if(name.toLowerCase(Locale.ROOT).endsWith(".srt"))outputs.add(name);
                     else if((mime!=null&&mime.startsWith("video/"))||
-                        name.matches("(?i).+\\.(mp4|mkv|mov|avi|webm|3gp|flv|wmv|m4v|m2ts|ts|mpg|mpeg|rmvb)"))
+                        name.matches("(?i).+\\.(mp4|mkv|mov|avi|webm|3gp|flv|wmv|m4v|m2ts|ts|mpg|mpeg|rmvb|rm|asf|ogv|vob|mts|m2t|mxf|f4v|divx|3g2|3gpp|dv|wtv|nut|mpe|m2v|m1v|dat|ogm)"))
                         videos.put(name,child);
                 }
             }catch(Exception e){

@@ -48,15 +48,26 @@ final class Playback {
         }
         return null;
     }
+    private static void open(Activity activity,Intent view){
+        if(view.getPackage()!=null){activity.startActivity(view);return;}
+        Intent chooser=Intent.createChooser(view,"选择播放器");
+        if(view.getData()!=null){
+            ClipData grants=ClipData.newRawUri("video",view.getData());
+            if(view.getClipData()!=null)grants.addItem(view.getClipData().getItemAt(0));
+            chooser.setClipData(grants);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }
+        activity.startActivity(chooser);
+    }
     static boolean launch(Activity activity,Intent request){
         for(String pkg:new String[]{PRO,FREE,null}){
             Intent view=new Intent(request).setPackage(pkg);
             try{
-                activity.startActivity(view);
+                open(activity,view);
                 return true;
             }catch(SecurityException denied){
                 if(view.getClipData()!=null)try{
-                    activity.startActivity(new Intent(Intent.ACTION_VIEW).setPackage(pkg)
+                    open(activity,new Intent(Intent.ACTION_VIEW).setPackage(pkg)
                         .setDataAndType(view.getData(),view.getType()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
                     return true;
                 }catch(RuntimeException ignored){}

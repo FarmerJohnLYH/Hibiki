@@ -572,7 +572,7 @@ public final class MainActivity extends Activity {
         if((kind>=MODEL&&kind<OUTPUT))i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         else if(kind==OPEN||kind==ADD||kind==MORE)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,(kind==MORE?Job.subtitles:mode==2)?new String[]{"*/*"}:new String[]{"video/*","audio/*","application/ogg","application/x-matroska"});
+                .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,(kind==MORE?Job.subtitles:mode==2)?new String[]{"*/*"}:new String[]{"video/*","audio/*","application/ogg","application/x-matroska","application/octet-stream","application/vnd.rn-realmedia","application/vnd.rn-realmedia-vbr","application/mxf","application/mp4"});
         else if(kind==OFFSET_INPUT)i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         else if(kind==FOLDER||kind==TREE||kind==OUTPUT||kind==GRANT||kind==AUTHORIZE)i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|

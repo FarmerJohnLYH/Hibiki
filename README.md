@@ -1,13 +1,13 @@
 # 离线视频字幕
 
-[下载 1.3.4 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.4/Hibiki-1.3.4.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.3.5 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.5/Hibiki-1.3.5.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
 
 - 失败任务会单独暂停，其他视频继续。解决原因后点「重试」，保留已经提交的识别分段和已译字幕。单文件已有成品但写入失败时保留「另存为」。
 - 首页或队列可导入视频文件夹，递归扫描子目录，每批最多 100 个。按各自目录跳过同名 SRT 和输出重名项，处理后可再次扫描。
 - 已有字幕点「调轴」，也可从设置选择 UTF-8 SRT。输入提前或延后的秒数，精确到毫秒，另存为 .shifted.srt。早于零点的部分截去，完全在零点前的字幕省略。原字幕保持不变，播放时手动加载副本。
 - 从文件管理器或播放器分享一个或多个本地视频。正在处理视频时自动追加并去重，空闲时进入确认页。首次写入仍需授权源目录。
 
-短按队列中带下划线的视频文件名播放，优先 MX Player Pro、MX Player，其次系统播放器。若已存在同名 SRT，一并请求加载，实际显示取决于播放器。长按文件名仍可拖动。
+短按队列中带下划线的视频文件名播放，优先 MX Player Pro、MX Player，两者都不可用时弹出 Android 播放器选择器。若已存在同名 SRT，一并请求加载，实际显示取决于播放器。长按文件名仍可拖动。
 
 长按任务条任意位置拖动排序，短按按钮执行对应操作。按队列顺序优先处理前面的任务，跳过暂停项。被挤出并行名额的任务在断点让位，重启后保留顺序。
 设置中的默认语言可选智能识别、日语或英语，仅影响新视频。点队列中的语言可单独纠正，切换后只重做该视频。
@@ -101,6 +101,14 @@ Linux x86_64 主机，旧新版按 ABBA 顺序各跑两次取均值。每轮新�
 - [Zipformer 英语](https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/tree/11a70a47ec5fd969c17b8d0818681d222a147781/test_wavs) 0.wav 和 1.wav，en.raw SHA-256 为 `aa61ef512c6e0ea56aa383af36ca7af425d430bcb73e2e199933a127e99b77d3`。
 
 </details>
+
+## 1.3.5 本地视频与播放器
+
+点击文件名依次尝试 MX Player Pro 和免费版，均无法启动时使用系统选择器。传递只读视频 URI 和可用的 SRT，其他播放器可能忽略字幕参数。GitHub 的 APK 直链使用英文文件名，[ZIP](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.5/Hibiki-zh-1.3.5.zip) 内为 离线视频字幕-1.3.5.apk。
+
+Linux x86_64 使用与安卓共用的 JNI 源码和 Java 时间轴，46/46 个合成文件符合预期。43 个视频覆盖 MP4、M4V、MOV、3GP、3G2、MKV、WebM、AVI、FLV、WMV、ASF、TS、M2TS、MPG、VOB、OGV、RM、NUT，另有一个非零起始偏移和两个预期拒绝样本（无音轨、无效文件）。包含双语选轨、5.1 声道、DTS、AC-3、E-AC-3、TrueHD、AAC、MP2/3、Opus、Vorbis、ALAC、FLAC、PCM 和 WMA。用 2 秒测试音检查时长、功率和频率。未在 MX Player 真机逐项对照，也未对这些合成信号跑识别翻译。加密、不可定位、已损坏或部分解码后失败的文件不能保证处理。软件回退续跑时从头解码并跳过已有进度，保留已提交的推理结果。
+
+FFmpeg 8.1.4（LGPL 2.1+）未修改源码，禁用网络和文件协议，仅访问所选文件描述符。发行页提供源码包，许可见 assets/licenses/FFmpeg-LGPL-2.1.txt。可替换解压后的 FFmpeg 源码，清理 native/out 下各架构的 media 构建目录，按下方命令重编并重新链接 libhibikimedia.so，然后用自己的签名打包。复现媒体测试需安装带测试编码器的 ffmpeg，设置 ANDROID_JAR 指向 android.jar，执行下方原生构建后运行 `bash tests/media.sh`。
 
 ## 1.3.4 队列管理
 
@@ -197,7 +205,7 @@ Linux x86_64 主机，旧新版按 ABBA 顺序各跑两次取均值。每轮新�
 ## 兼容性与局限
 
 - 最低 API 26，目标 API 35，仅包含 arm64-v8a 和 x86_64 两种 64 位 ABI。翻译权重约 1.35 GB，需要连续的虚拟地址空间，不支持 32 位系统。导入模型需要额外的文件副本空间。安装时还需留出系统临时空间。
-- Android MediaExtractor 与 MediaCodec 只读取音轨，不转码视频。优先试本地 MP4 + AAC。厂商解码器、加密音轨、云文件提供器、封装版本和文件权限都会影响可用性。常见单、双声道 AAC-LC 有一个内置的 [JAAD](https://jaadec.sourceforge.net/) 后备解码器，依赖系统提供封装解析和 csd-0。没有内置 FFmpeg。选中云文件时，其文件提供器可能先联网下载。
+- Android MediaExtractor 与 MediaCodec 只读取音轨，不转码视频。优先试本地 MP4 + AAC。厂商解码器、加密音轨、云文件提供器、封装版本和文件权限都会影响可用性。常见单、双声道 AAC-LC 有一个内置的 [JAAD](https://jaadec.sourceforge.net/) 后备解码器，依赖系统提供封装解析和 csd-0。若系统路径在交付首批 PCM 前失败，尝试内置 FFmpeg 离线读取本地文件。选中云文件时，其文件提供器可能先联网下载。
 - Foreground Service 在 API 35 及以上使用 mediaProcessing，29 至 34 使用 dataSync。任务持有有超时的局部唤醒锁。没有请求通知运行时权限，部分系统会隐藏后台通知。系统和厂商的省电限制仍可能中断长任务。
 - 只输出 UTF-8 CRLF 的简体中文 SRT。模型处理单个重组语句，无法还原缺失的上下文，模型可能混入外文或繁体字符，无法翻译的片段会以 [日] 或 [英] 标识原文。遇到人名、同音词、双重否定和角色关系时请核对原声。没有实时悬浮窗、内置播放器或 MX Player 插件。
 
@@ -206,7 +214,7 @@ Linux x86_64 主机，旧新版按 ABBA 顺序各跑两次取均值。每轮新�
 
 本项目应用代码以 MIT 许可发布。模型和依赖的各自许可在 assets/licenses 中。
 
-- 音频解码使用系统 MediaExtractor 与 MediaCodec。支持部分 AAC-LC 文件的软件回退。音频做多声道混合、多相重采样，得到 16 kHz 单声道信号。
+- 音频解码使用系统 MediaExtractor 与 MediaCodec。支持 JAAD 和 FFmpeg 软件回退。音频做多声道混合、多相重采样，得到 16 kHz 单声道信号。
 - 日语识别使用 [Haas-ja-v1.5-ONNX INT8](https://huggingface.co/third-intelligence/Haas-ja-v1.5-ONNX/tree/c456bae7792f550169e40c6141ce311f112795c7/Haas-ja-v1.5-int8)。应用内运行 ONNX Runtime 和 Java 的双候选 TDT 解码。直接采用识别器的标点。仅对不足 1.5 秒的独立输入补静音并校正时间戳。首次使用时从 APK 解出 8 个已校验的模型文件到应用私有目录，损坏后从默认资源恢复。
 - 英语识别使用 [Zipformer2 英语 Transducer INT8](https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/tree/11a70a47ec5fd969c17b8d0818681d222a147781)，共享 FFT 和 ONNX Runtime。根据单词时间戳和停顿组织语句，并尽量保留代词、介词、连词与后文的关系。
 - 日语翻译前优先把同一句的尾词、否定部分与前段放在一起。独立的问句和回答分开。连续三次以上的纯「うん」或「はい」在翻译输入中简化为两次，保留否定、拒绝和重复命令。根据停顿和句型判断，未实现说话人分离。
@@ -235,6 +243,9 @@ Linux x86_64 主机，旧新版按 ABBA 顺序各跑两次取均值。每轮新�
 
 ```bash
 export ANDROID_SDK_ROOT=/absolute/path/to/sdk
+export ANDROID_NDK_HOME=/absolute/path/to/android-ndk-r28c
+curl -fL https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz -o ff814.tar.xz
+bash native/media/build.sh arm64-v8a x86_64 host
 export R8_JAR=/absolute/path/to/r8-8.13.25.jar
 curl -fL https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.13.25/r8-8.13.25.jar -o "$R8_JAR"
 echo "0d4f2f68c4fcbc9434eff122f41feb6fb1d98efd2faa530cec1abacab1cea03d  $R8_JAR" | sha256sum -c -
