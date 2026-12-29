@@ -16,6 +16,7 @@ AJ=${AJ:-$ROOT/../build-tools/android-35/android.jar}
 mkdir -p tmp/test classes/com/android/tools gen
 "$BT/aapt2" compile --dir "$ROOT/res" -o tmp/res.zip
 "$BT/aapt2" link -I "$AJ" -o tmp/resource-only.apk --manifest "$ROOT/AndroidManifest.xml" --java gen tmp/res.zip
+echo "application=app.hibiki.ReturningUser" >classes/robolectric.properties
 cat >classes/com/android/tools/test_config.properties <<END
 android_merged_manifest=$ROOT/AndroidManifest.xml
 android_resource_apk=${HIBIKI_APK:-$PWD/tmp/resource-only.apk}

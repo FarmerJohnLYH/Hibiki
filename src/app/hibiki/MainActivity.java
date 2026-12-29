@@ -130,7 +130,10 @@ public final class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0
                 &&!getSharedPreferences(PREFS,0).getBoolean("asked",false)){
             getSharedPreferences(PREFS,0).edit().putBoolean("asked",true).apply();
-            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},98);
+            new AlertDialog.Builder(this).setTitle("显示后台进度")
+                .setMessage("通知用于显示下载和字幕制作进度。不开启也能继续处理。")
+                .setNegativeButton("暂不开启",null).setPositiveButton("继续",(d,w)->
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},98)).show();
         }
     }
     static final String[] LANGUAGES={"智能识别","日语","英语"};
@@ -186,6 +189,10 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        if(!Privacy.accepted(this)){Privacy.welcome(this);return;}
+        initialize(state);
+    }
+    void initialize(Bundle state){
         scroll=new ScrollView(this);scroll.setFillViewport(true);
         LinearLayout root=new LinearLayout(this);
         boolean wide=getResources().getConfiguration().screenWidthDp>=720;
@@ -271,7 +278,7 @@ public final class MainActivity extends Activity {
         });
     }
     void say(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);receive(i);}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);if(panel==null)setIntent(i);else receive(i);}
     void receive(Intent i){
         if(i==null||(!Intent.ACTION_SEND.equals(i.getAction())&&!Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())))return;
         if(appending||planning||Job.state==Job.READY||(busy()&&Job.state!=Job.RUN)){
@@ -426,17 +433,24 @@ public final class MainActivity extends Activity {
     boolean valid(Uri u){return u!=null&&"content".equals(u.getScheme())&&!TextUtils.isEmpty(u.getAuthority());}
     void download(int index){
         if(busy()||Job.state==Job.READY)return;
-        ModelDownload.start(this,index);notifications();refresh();
+        new AlertDialog.Builder(this).setTitle("从 GitHub 下载模型")
+            .setMessage("下载或续传会向 GitHub 及其境外下载节点发送网络请求，对方可见 IP、请求头、模型路径和续传位置。视频和字幕留在本机。")
+            .setNegativeButton("取消",null).setNeutralButton("手动导入",(d,w)->pick(5+index))
+            .setPositiveButton("同意并下载",(d,w)->{
+                if(!busy()&&Privacy.accepted(this)){ModelDownload.start(this,index);notifications();refresh();}
+            }).show();
     }
     void options(){
-        if(Job.state==Job.RUN){defaultDialog();return;}
+        if(Job.state==Job.RUN){new AlertDialog.Builder(this).setItems(new String[]{"默认语言","隐私与数据"},
+            (d,i)->{if(i==0)defaultDialog();else Privacy.controls(this);}).show();return;}
         if(busy()||Job.state==Job.READY)return;
         boolean active=Models.active(this);
-        String[] items={"日语识别 · ASR-ja.zip","英语识别 · ASR-en.zip","翻译 · Hy-MT3.gguf","自带翻译模型 · GGUF","默认语言 · "+LANGUAGES[defaultLanguage()],"调整 SRT 时间"};
+        String[] items={"日语识别 · ASR-ja.zip","英语识别 · ASR-en.zip","翻译 · Hy-MT3.gguf","自带翻译模型 · GGUF","默认语言 · "+LANGUAGES[defaultLanguage()],"调整 SRT 时间","隐私与数据"};
         for(int i=0;i<3;i++)items[i]+=HaasFiles.pack(i).ready(this)?"  ✓":"";
         if(active)items[3]+="  ✓";
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("设置")
             .setItems(items,(d,i)->{
+                if(i==6){Privacy.controls(this);return;}
                 if(i==5){pick(OFFSET_INPUT);return;}
                 if(i==4){defaultDialog();return;}
                 if(i==3||HaasFiles.pack(i).ready(this)){pick(i==3?MODEL:5+i);return;}
@@ -470,7 +484,7 @@ public final class MainActivity extends Activity {
         last=-1;
     }
     @Override protected void onDestroy(){
-        clearSelection();
+        if(panel!=null)clearSelection();
         super.onDestroy();
     }
     private void select(Uri uri,String known,long ms){select(uri,known,ms,null,preferred());}
@@ -593,6 +607,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int kind,int result,Intent data){
         super.onActivityResult(kind,result,data);
+        if(panel==null)return;
         if(kind==OFFSET_OUTPUT){saveOffset(result==RESULT_OK&&data!=null?data.getData():null);return;}
         if((kind==FOLDER||kind==OFFSET_INPUT)&&result==RESULT_OK&&data!=null&&valid(data.getData())){
             if(kind==FOLDER)importTree(data.getData());
@@ -693,13 +708,17 @@ public final class MainActivity extends Activity {
         },"subtitle-save").start();
     }
     @Override protected void onStart(){
-        super.onStart();started=true;Job.wake(this);refresh();
+        super.onStart();started=true;
+        if(panel!=null)activate();
+    }
+    void activate(){
+        Job.wake(this);refresh();
         if(resumePlan&&selected!=null){resumePlan=false;plan();}
     }
     @Override protected void onStop(){playbackTicket++;started=false;main.removeCallbacks(tick);super.onStop();}
     final Runnable tick=this::refresh;
     void refresh(){
-        if(!started)return;
+        if(!started||panel==null)return;
         main.removeCallbacks(tick);
         Thread importing=Models.worker;
         if(!appending&&selected!=null&&(Job.state==Job.RUN||Job.state==Job.READY||Job.state==Job.WRITING))clearSelection();
@@ -740,7 +759,7 @@ public final class MainActivity extends Activity {
         if(s!=last){
             last=s;
             model.setVisibility(ready||writing?View.GONE:View.VISIBLE);
-            model.setText(running?"默认语言 · "+LANGUAGES[defaultLanguage()]+" ▾":"设置  ·  离线模型与默认语言");
+            model.setText(running?"设置 · "+LANGUAGES[defaultLanguage()]+" ▾":"设置  ·  离线模型与默认语言");
             title.setText(running?"生成字幕中":ready?"字幕已生成":saved?"字幕已保存":writing?"正在保存":s==Job.ERROR?"未生成字幕":getString(R.string.app_name));
             bar.setVisibility(running?View.VISIBLE:View.GONE);
             primary.setVisibility(writing?View.GONE:View.VISIBLE);

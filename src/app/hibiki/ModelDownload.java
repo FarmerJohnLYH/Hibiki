@@ -32,7 +32,6 @@ final class ModelDownload {
                 if(!HaasFiles.pack(index).ready(app))fetch(app.getNoBackupFilesDir(),index);
                 Models.notice="已导入 "+names[index];
             }catch(Exception e){
-                android.util.Log.w("Hibiki","Download stopped: "+e.getClass().getSimpleName()+" "+e.getStackTrace()[0]);
                 Models.notice=Thread.currentThread().isInterrupted()||e instanceof InterruptedException||Models.signal.isCanceled()
                     ?"已暂停，点击继续下载。":"space".equals(e.getMessage())?"空间不足，请清理后继续下载。":"下载或校验失败，请检查网络和存储，或手动导入。";
             }finally{Models.opened=null;Models.signal=null;Models.worker=null;}
@@ -83,12 +82,10 @@ final class ModelDownload {
             if(saved>0)http.setRequestProperty("Range","bytes="+saved+"-");
             try{
                 int code=http.getResponseCode();
-                android.util.Log.i("Hibiki",h+" HTTP "+code);
                 if(code>=300&&code<400){url=new URL(url,http.getHeaderField("Location"));continue;}
                 if(code==206){
                     String range="bytes "+saved+"-"+(sizes[i]-1)+"/"+sizes[i];
                     if(!range.equals(http.getHeaderField("Content-Range")))throw new IOException();
-                    android.util.Log.i("Hibiki","HTTP 206 resume offset="+saved);
                 }else if(code==200)saved=0;
                 else throw new IOException();
                 long length=http.getContentLengthLong();

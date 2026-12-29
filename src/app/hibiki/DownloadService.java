@@ -15,7 +15,7 @@ public final class DownloadService extends Service {
     private Notification notification(){
         Intent open=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.notify)
-            .setContentTitle("下载离线模型").setContentText(Models.status)
+            .setVisibility(Notification.VISIBILITY_SECRET).setContentTitle("下载离线模型").setContentText(Models.status)
             .setContentIntent(PendingIntent.getActivity(this,1,open,PendingIntent.FLAG_IMMUTABLE))
             .setOnlyAlertOnce(true).setOngoing(true)
             .setProgress(100,ModelDownload.progress,ModelDownload.progress==0).build();

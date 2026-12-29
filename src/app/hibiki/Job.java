@@ -325,7 +325,7 @@ public final class Job extends Service {
     private Notification notice(String label){
         Intent view=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.notify)
-            .setContentTitle(getString(R.string.app_name)).setContentText(label).setOngoing(true).setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_SECRET).setContentTitle(getString(R.string.app_name)).setContentText(label).setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(this,0,view,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
             .setProgress(100,Math.max(0,progress),progress<0).build();
     }
