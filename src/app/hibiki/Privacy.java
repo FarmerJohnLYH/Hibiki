@@ -4,9 +4,22 @@ import android.content.*;
 import java.io.*;
 
 final class Privacy {
-    static final String VERSION="2026-12-29";
+    static final String VERSION="2026-12-29.2";
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("privacy",0);}
     static boolean accepted(Context c){return VERSION.equals(prefs(c).getString("version",""));}
+    static void playback(MainActivity a,Runnable open){
+        if(!accepted(a))return;
+        if(prefs(a).getBoolean("playback",false)){open.run();return;}
+        new AlertDialog.Builder(a).setTitle("用外部播放器打开")
+            .setMessage("将向 MX Player 或你选择的播放器提供文件名，以及视频和同名字幕的临时只读权限。播放器可读取这些内容。可在隐私与数据中恢复每次询问。")
+            .setNegativeButton("取消",null)
+            .setNeutralButton("仅本次",(d,w)->open.run())
+            .setPositiveButton("今后允许",(d,w)->{
+                if(!accepted(a))return;
+                prefs(a).edit().putBoolean("playback",true).apply();
+                open.run();
+            }).show();
+    }
     static void welcome(MainActivity a){
         AlertDialog d=new AlertDialog.Builder(a).setTitle("使用前请阅读隐私政策")
             .setMessage("识别和翻译都在本机完成。应用会读取你选择的文件和授权目录，保存队列、字幕片段与进度。\n\n下载模型前会另行询问是否连接 GitHub，也可手动导入。点击播放会向播放器提供视频和同名字幕。")
@@ -29,8 +42,12 @@ final class Privacy {
     }
     static void controls(MainActivity a){
         new AlertDialog.Builder(a).setTitle("隐私与数据")
-            .setItems(new String[]{"查看隐私政策","解除文件和目录授权","清除字幕来源记录","撤回同意并退出","系统应用信息与存储"},(d,i)->{
+            .setItems(new String[]{"查看隐私政策","解除文件和目录授权","清除字幕来源记录","撤回同意并退出","系统应用信息与存储","外部播放恢复每次询问"},(d,i)->{
                 if(i==0){read(a);return;}
+                if(i==5){
+                    prefs(a).edit().remove("playback").apply();
+                    a.say("下次播放前会再次询问");return;
+                }
                 if(i==4){
                     try{a.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         android.net.Uri.parse("package:"+a.getPackageName())));}

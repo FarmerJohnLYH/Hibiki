@@ -54,6 +54,9 @@ public class PlaybackTest {
             player.activityInfo.name="Player";player.activityInfo.exported=true;
             shadowOf(a.getPackageManager()).addResolveInfoForIntent(expected,player);
             assertTrue(file.isLongClickable());assertTrue(file.performClick());
+            assertNull(shadowOf(a).getNextStartedActivity());
+            org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(-3).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
             Intent launch=null;
             for(int n=0;n<150&&launch==null;n++){
                 Thread.sleep(10);shadowOf(Looper.getMainLooper()).idle();

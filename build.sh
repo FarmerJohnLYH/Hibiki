@@ -4,6 +4,7 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 cd "$(dirname "$0")"
+python3 tests/privacy_page.py
 ROOT=$PWD
 SDK=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}
 if [[ -n $SDK ]]; then
@@ -67,4 +68,4 @@ grep -Fxq "Signer #1 certificate SHA-256 digest: $EXPECTED" "$TMP/signature.txt"
 "$BT/aapt" dump badging "$TMP/Hibiki.apk" | grep -E '^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity):'
 mv -f -- "$TMP/Hibiki.apk" "$OUTPUT/Hibiki.apk"
 (cd "$OUTPUT"; sha256sum Hibiki.apk | tee Hibiki.apk.sha256)
-cp "$OUTPUT/Hibiki.apk" "$OUTPUT/离线视频字幕-1.3.6.apk"
+cp "$OUTPUT/Hibiki.apk" "$OUTPUT/离线视频字幕-1.3.7.apk"

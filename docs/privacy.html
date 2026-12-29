@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>离线视频字幕隐私政策</title>
+<style>
+body{font:1.06rem/1.85 system-ui,sans-serif;background:#fafcfb;color:#162e28;margin:0}
+main{max-width:42rem;margin:auto;padding:2rem 6% 5rem;overflow-wrap:anywhere}
+h1{font-size:1.7rem;line-height:1.35}h2{font-size:1.2rem;margin:2rem 0 .6rem;border-top:1px solid #ccded8;padding-top:1.3rem}
+p{margin:.5rem 0}a,h2{color:#006454}
+@media(prefers-color-scheme:dark){body{background:#10201d;color:#edf7f4}a,h2{color:#87e6d0}}
+</style></head><body><main>
+<h1>离线视频字幕隐私政策</h1>
+<p>更新及生效日期 2026 年 12 月 29 日</p>
+<p>应用包名 app.hibiki</p>
+<p>开发及维护者 FarmerJohnLYH（个人开发者）</p>
+<h2>一、使用范围</h2>
+<p>应用无需注册。识别、翻译、字幕匹配和导出在设备本地进行。应用没有广告、统计或云端推理服务，不主动获取通讯录、定位、麦克风、相机、设备广告标识或已安装应用清单。开发者不接收视频、音频、字幕、文件名、模型或队列。你可拒绝联网，手动导入模型后离线使用。</p>
+<h2>二、你选择的文件与目录</h2>
+<p>选择、分享或添加任务时，应用按需读取文件名、内容地址、大小、时长、音轨标签和音频。为确定保存位置、避免重复和恢复任务，应用会查询系统媒体索引及已授权目录内的文件名、子目录、文件属性和同名字幕，必要时比对文件内容摘要。导入文件夹会遍历其子目录。仅在你授权的范围内读写字幕。请尽量选择最小必要目录。文件可能含他人的声音、面貌或敏感信息，请先取得必要授权。应用不做声纹或人脸身份识别。</p>
+<h2>三、设备保存与期限</h2>
+<p>音频按段处理。模型及下载片段、设置、任务名称与地址、进度、识别和翻译片段、待保存字幕、字幕摘要及模型来源记录保存在应用私有空间，用于离线推理、续传、续跑和结果复用。系统可持久保存文件授权。任务记录保留至移除、清除、被新记录替换或清除应用数据。模型、偏好、来源记录和未清理的临时数据最迟保留至清除应用数据或卸载。系统通知可能显示任务进度。导出的 SRT 为明文，保存在你授权的位置，其他有权限的程序可读，卸载后仍保留。请在文件管理器删除不再需要的文件。应用禁用系统自动备份，设备厂商的迁移及云文件同步受对应服务控制。</p>
+<h2>四、联网和第三方</h2>
+<p>每次主动下载或续传模型并确认后才通过 HTTPS 连接 GitHub（GitHub, Inc.，github.com 及 githubusercontent.com 下载节点）。对方可收到网络出口 IP、请求时间、模型文件路径、客户端请求头及续传字节范围，可能在境外处理并依其政策留存。开发者不自建下载服务器。可取消并手动导入。详见 <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" rel="noreferrer">https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement</a></p>
+<p>系统文件选择器中若使用云盘，提供方可能联网。点击视频文件名并选择“仅本次”或“今后允许”后，应用会向 MX Player Pro、免费版或你选择的播放器提供文件名、视频地址、可用的同名字幕地址和临时只读权限。播放器可读取对应内容，其后续处理由该播放器负责。取消不会传递文件。“今后允许”只在你主动点击播放时生效，保留至在“设置 → 隐私与数据”恢复每次询问、撤回同意或清除应用数据。此操作无法收回播放器此前已读取或复制的内容。请自行选择可信播放器。</p>
+<p>本地组件包括 Microsoft ONNX Runtime、llama.cpp、FFmpeg 和 JAAD，分别用于语音推理、翻译推理或音轨解码。应用未通过这些组件向其开发方发送个人信息，未集成广告或行为分析 SDK。</p>
+<h2>五、权限与控制</h2>
+<p>网络权限用于上述下载。前台服务、数据同步、媒体处理及保持 CPU 唤醒用于在后台下载或制作字幕。通知权限仅用于显示任务状态，拒绝后仍可使用应用。在系统设置的应用信息中可关闭通知、清除存储或卸载。文件读写由系统选择器按次或持续授权，无需所有文件访问权限。</p>
+<h2>六、查阅、更正、删除和撤回</h2>
+<p>在首页选择“设置 → 隐私与数据”，可查看本政策、清除字幕来源记录、恢复播放询问、解除持久文件授权或打开系统应用信息。请先暂停正在运行的任务并完成保存。拒绝联网或播放不会影响其他本地功能。</p>
+<p>你可以在队列查看、移除或清除任务，调整语言后重新生成，使用文件管理器查阅和更正字幕。通过设置中的隐私入口可撤回确认并退出，或解除持久文件授权。解除后旧任务可能需要重新选择文件。撤回不会自动删除文件。清除应用存储会删除本地记录及已导入的模型。已发送给播放器或外部服务的数据请向相应提供方行使权利。</p>
+<h2>七、安全和风险</h2>
+<p>请保护设备解锁凭据，仅导入可信模型和媒体文件。输出目录和外部播放器可能让其他人接触到字幕。若发生个人信息安全事件，开发者将采取补救措施并依法履行告知及报告义务。</p>
+<h2>八、未成年人、变更和联系</h2>
+<p>本工具面向一般用户，未满十四周岁请由监护人阅读并同意后在其指导下使用。处理目的、范围或接收方发生重大变化时将更新本政策并在生效前再次提示。</p>
+<p>隐私咨询、投诉或权利请求可通过项目反馈页 <a href="https://github.com/FarmerJohnLYH/Hibiki/issues" rel="noreferrer">https://github.com/FarmerJohnLYH/Hibiki/issues</a> 提交。该页面公开，请仅说明问题类型，不要上传个人资料、文件名、截图、字幕或原始视频。</p>
+</main></body></html>

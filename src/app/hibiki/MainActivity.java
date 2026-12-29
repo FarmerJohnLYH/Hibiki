@@ -263,6 +263,10 @@ public final class MainActivity extends Activity {
     private int playbackTicket;
     void play(LiveQueue<Job.Item> queue,int index){
         if(queue!=Job.queue||queue.removed(index)||Job.subtitles)return;
+        Privacy.playback(this,()->openVideo(queue,index));
+    }
+    private void openVideo(LiveQueue<Job.Item> queue,int index){
+        if(!started||isFinishing()||!Privacy.accepted(this)||queue!=Job.queue||queue.removed(index)||Job.subtitles)return;
         int ticket=++playbackTicket;
         Job.Item item=queue.get(index);
         metadata.execute(()->{

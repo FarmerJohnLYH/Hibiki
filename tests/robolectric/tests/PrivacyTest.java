@@ -11,6 +11,25 @@ import static org.junit.Assert.*;
 public class PrivacyTest {
     @Before public void firstInstall(){Privacy.prefs(RuntimeEnvironment.getApplication()).edit().clear().commit();}
     AlertDialog dialog(){return ShadowAlertDialog.getLatestAlertDialog();}
+    @Test public void playbackIsOptional(){
+        try(var c=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=c.get();
+            int[] count={0};
+            Runnable open=()->count[0]++;
+            Privacy.playback(a,open);assertEquals(0,count[0]);
+            tap(-1);
+            Privacy.playback(a,open);tap(-2);assertEquals(0,count[0]);
+            Privacy.playback(a,open);tap(-3);assertEquals(1,count[0]);
+            Privacy.playback(a,open);assertEquals(1,count[0]);tap(-1);
+            Privacy.playback(a,open);assertEquals(3,count[0]);
+            Privacy.controls(a);dialog().getListView().performItemClick(null,5,5);
+            Privacy.playback(a,open);assertEquals(3,count[0]);
+        }
+    }
+    void tap(int id){
+        dialog().getButton(id).performClick();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    }
     @Test public void reject(){
         try(var c=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=c.get();
