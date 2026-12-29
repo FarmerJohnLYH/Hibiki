@@ -127,6 +127,7 @@ public final class MainActivity extends Activity {
         return mode>=2&&!hasTranslation()?2:-1;
     }
     void notifications(){
+        if(!Privacy.accepted(this))return;
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0
                 &&!getSharedPreferences(PREFS,0).getBoolean("asked",false)){
             getSharedPreferences(PREFS,0).edit().putBoolean("asked",true).apply();
@@ -284,6 +285,7 @@ public final class MainActivity extends Activity {
     void say(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);if(panel==null)setIntent(i);else receive(i);}
     void receive(Intent i){
+        if(!Privacy.accepted(this))return;
         if(i==null||(!Intent.ACTION_SEND.equals(i.getAction())&&!Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())))return;
         if(appending||planning||Job.state==Job.READY||(busy()&&Job.state!=Job.RUN)){
             say("请先完成当前操作");return;
@@ -436,6 +438,7 @@ public final class MainActivity extends Activity {
     }
     boolean valid(Uri u){return u!=null&&"content".equals(u.getScheme())&&!TextUtils.isEmpty(u.getAuthority());}
     void download(int index){
+        if(!Privacy.accepted(this))return;
         if(busy()||Job.state==Job.READY)return;
         new AlertDialog.Builder(this).setTitle("从 GitHub 下载模型")
             .setMessage("下载或续传会向 GitHub 及其境外下载节点发送网络请求，对方可见 IP、请求头、模型路径和续传位置。视频和字幕留在本机。")
@@ -585,6 +588,7 @@ public final class MainActivity extends Activity {
         refresh();
     }
     void pick(int kind){
+        if(!Privacy.accepted(this))return;
         if((busy()&&!(kind==SAVE&&Job.pendingSave())&&kind!=MORE&&kind!=FOLDER&&!(kind==GRANT&&appending))||((kind==OPEN||(kind>=MODEL&&kind<OUTPUT))&&Job.state==Job.READY))return;
         Intent i;
         if((kind>=MODEL&&kind<OUTPUT))i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -611,7 +615,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int kind,int result,Intent data){
         super.onActivityResult(kind,result,data);
-        if(panel==null)return;
+        if(panel==null||!Privacy.accepted(this))return;
         if(kind==OFFSET_OUTPUT){saveOffset(result==RESULT_OK&&data!=null?data.getData():null);return;}
         if((kind==FOLDER||kind==OFFSET_INPUT)&&result==RESULT_OK&&data!=null&&valid(data.getData())){
             if(kind==FOLDER)importTree(data.getData());
@@ -716,6 +720,7 @@ public final class MainActivity extends Activity {
         if(panel!=null)activate();
     }
     void activate(){
+        if(!Privacy.accepted(this))return;
         Job.wake(this);refresh();
         if(resumePlan&&selected!=null){resumePlan=false;plan();}
     }

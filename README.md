@@ -1,6 +1,6 @@
 # 离线视频字幕
 
-[下载 1.3.7 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.7/Hibiki-1.3.7.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.3.8 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.8/Hibiki-1.3.8.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
 
 [隐私政策](res/raw/privacy.txt) · [应用商店申报与验收](STORE.md)
 
@@ -106,7 +106,7 @@ Linux x86_64 主机，旧新版按 ABBA 顺序各跑两次取均值。每轮新�
 
 ## 1.3.5 本地视频与播放器
 
-点击文件名依次尝试 MX Player Pro 和免费版，均无法启动时使用系统选择器。传递只读视频 URI 和可用的 SRT，其他播放器可能忽略字幕参数。GitHub 的 APK 直链使用英文文件名，[ZIP](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.7/Hibiki-zh-1.3.7.zip) 内为 离线视频字幕-1.3.7.apk。
+点击文件名依次尝试 MX Player Pro 和免费版，均无法启动时使用系统选择器。传递只读视频 URI 和可用的 SRT，其他播放器可能忽略字幕参数。GitHub 的 APK 直链使用英文文件名，[ZIP](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.8/Hibiki-zh-1.3.8.zip) 内为 离线视频字幕-1.3.8.apk。
 
 Linux x86_64 使用与安卓共用的 JNI 源码和 Java 时间轴，46/46 个合成文件符合预期。43 个视频覆盖 MP4、M4V、MOV、3GP、3G2、MKV、WebM、AVI、FLV、WMV、ASF、TS、M2TS、MPG、VOB、OGV、RM、NUT，另有一个非零起始偏移和两个预期拒绝样本（无音轨、无效文件）。包含双语选轨、5.1 声道、DTS、AC-3、E-AC-3、TrueHD、AAC、MP2/3、Opus、Vorbis、ALAC、FLAC、PCM 和 WMA。用 2 秒测试音检查时长、功率和频率。未在 MX Player 真机逐项对照，也未对这些合成信号跑识别翻译。加密、不可定位、已损坏或部分解码后失败的文件不能保证处理。软件回退续跑时从头解码并跳过已有进度，保留已提交的推理结果。
 

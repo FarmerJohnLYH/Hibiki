@@ -27,6 +27,7 @@ public final class DownloadService extends Service {
         main.postDelayed(this::tick,1000);
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
+        if(!Privacy.accepted(this)){stopSelf(id);return START_NOT_STICKY;}
         startId=id;
         Thread next=Models.worker;
         if(next==null||!"model-download".equals(next.getName())){stopSelf(id);return START_NOT_STICKY;}

@@ -30,6 +30,26 @@ public class PrivacyTest {
         dialog().getButton(id).performClick();
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
     }
+    @Test public void shareAndServicesBeforeConsent(){
+        android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setType("video/mp4").putExtra(android.content.Intent.EXTRA_STREAM,android.net.Uri.parse("content://fixture/sample.mp4"));
+        try(var c=Robolectric.buildActivity(MainActivity.class,share).setup()){
+            MainActivity a=c.get();
+            a.onNewIntent(share);
+            a.receive(share);a.pick(MainActivity.OPEN);a.download(0);a.notifications();
+            assertNull(a.selected);assertNull(a.primary);assertNull(Models.worker);
+            assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+            assertNull(Shadows.shadowOf(a).getLastRequestedPermission());
+            var j=Robolectric.buildService(Job.class).create();
+                var m=Robolectric.buildService(DownloadService.class).create();try{
+                j.get().onStartCommand(new android.content.Intent().putExtra("restore",true),0,1);
+                m.get().onStartCommand(new android.content.Intent(),0,1);
+                assertNull(Job.worker);assertNull(Models.worker);
+                assertTrue(Shadows.shadowOf(j.get()).isStoppedBySelf());
+                assertTrue(Shadows.shadowOf(m.get()).isStoppedBySelf());
+            }finally{m.destroy();j.destroy();}
+        }
+    }
     @Test public void reject(){
         try(var c=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=c.get();

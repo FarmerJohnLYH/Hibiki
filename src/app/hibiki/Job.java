@@ -330,6 +330,7 @@ public final class Job extends Service {
             .setProgress(100,Math.max(0,progress),progress<0).build();
     }
     @Override public int onStartCommand(Intent i,int flags,int id){
+        if(!Privacy.accepted(this)){stopSelf(id);return START_NOT_STICKY;}
         if(worker!=null)return START_NOT_STICKY;
         if(i==null||i.getData()==null&&!i.getBooleanExtra("restore",false)&&!i.getBooleanExtra("wake",false)){stopSelf();return START_NOT_STICKY;}
         try{

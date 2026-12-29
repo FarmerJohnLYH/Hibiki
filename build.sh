@@ -68,4 +68,4 @@ grep -Fxq "Signer #1 certificate SHA-256 digest: $EXPECTED" "$TMP/signature.txt"
 "$BT/aapt" dump badging "$TMP/Hibiki.apk" | grep -E '^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity):'
 mv -f -- "$TMP/Hibiki.apk" "$OUTPUT/Hibiki.apk"
 (cd "$OUTPUT"; sha256sum Hibiki.apk | tee Hibiki.apk.sha256)
-cp "$OUTPUT/Hibiki.apk" "$OUTPUT/离线视频字幕-1.3.7.apk"
+cp "$OUTPUT/Hibiki.apk" "$OUTPUT/离线视频字幕-1.3.8.apk"

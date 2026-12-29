@@ -4,7 +4,7 @@ import android.content.*;
 import java.io.*;
 
 final class Privacy {
-    static final String VERSION="2026-12-29.2";
+    static final String VERSION="2026-12-29.3";
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("privacy",0);}
     static boolean accepted(Context c){return VERSION.equals(prefs(c).getString("version",""));}
     static void playback(MainActivity a,Runnable open){
@@ -22,7 +22,7 @@ final class Privacy {
     }
     static void welcome(MainActivity a){
         AlertDialog d=new AlertDialog.Builder(a).setTitle("使用前请阅读隐私政策")
-            .setMessage("识别和翻译都在本机完成。应用会读取你选择的文件和授权目录，保存队列、字幕片段与进度。\n\n下载模型前会另行询问是否连接 GitHub，也可手动导入。点击播放会向播放器提供视频和同名字幕。")
+            .setMessage("识别和翻译都在本机完成。同意后，应用会恢复已有队列，读取你选择或分享的文件和授权目录，在本机保存文件名、字幕片段和进度。\n\n下载模型前会另行询问是否连接 GitHub，也可手动导入。允许外部播放后会向播放器提供视频和同名字幕。")
             .setNegativeButton("不同意并退出",(x,w)->a.finish())
             .setNeutralButton("隐私政策",null)
             .setPositiveButton("同意并继续",(x,w)->{
