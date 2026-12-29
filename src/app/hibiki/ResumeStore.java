@@ -13,6 +13,7 @@ final class ResumeStore {
     static File file(Context c){return new File(c.getNoBackupFilesDir(),"queue-v1.db");}
     ResumeStore(Context c){
         db=SQLiteDatabase.openOrCreateDatabase(file(c),null);
+        db.execSQL("CREATE TABLE IF NOT EXISTS completions(id INTEGER PRIMARY KEY,seq INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS recent(flags INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS units(id INTEGER PRIMARY KEY,duration INTEGER,kind INTEGER,total INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS priority(id INTEGER PRIMARY KEY,rank_no INTEGER)");
@@ -31,6 +32,7 @@ final class ResumeStore {
         try(Cursor cur=db.rawQuery("SELECT flags FROM session",null)){return cur.moveToFirst()?cur.getInt(0):-1;}
     }
     private void clear(){
+        db.delete("completions",null,null);
         db.delete("recent",null,null);db.delete("units",null,null);
         db.delete("language",null,null);db.delete("priority",null,null);db.delete("paused",null,null);db.delete("session",null,null);db.delete("cue",null,null);db.delete("task",null,null);
     }
@@ -68,10 +70,10 @@ final class ResumeStore {
     void append(int start,List<Job.Item> items){write(()->insert(start,items));}
     List<Job.Item> items(boolean srt){
         List<Job.Item> list=new ArrayList<>();
-        try(Cursor cur=db.rawQuery("SELECT source,folder,title,result,status,samples,(SELECT count(*) FROM cue WHERE task=id AND kind>0) FROM task ORDER BY id",null)){
+        try(Cursor cur=db.rawQuery("SELECT source,folder,title,result,status,samples,(SELECT count(*) FROM cue WHERE task=id AND kind>0),(SELECT seq FROM completions WHERE completions.id=task.id) FROM task ORDER BY id",null)){
             while(cur.moveToNext()){
                 Job.Item it=new Job.Item(Uri.parse(cur.getString(0)),Uri.parse(cur.getString(1)),cur.getString(2),srt);
-                it.result=cur.getInt(3);
+                it.result=cur.getInt(3);it.sequence=cur.getLong(7);
                 if(it.result!=0||cur.getString(4).startsWith("失败"))it.status=cur.getString(4);
                 else if(cur.getInt(6)>0)it.status="等待续译 · "+cur.getInt(6)+" 条已译";
                 else if(cur.getLong(5)>0)it.status="等待继续 · "+Job.clock(cur.getLong(5)/16);
@@ -105,12 +107,22 @@ final class ResumeStore {
         if(value)db.execSQL("INSERT OR IGNORE INTO paused VALUES(?)",new Object[]{id});
         else db.delete("paused","id=?",new String[]{""+id});
     }
-    void remove(int id){
+    void bulk(List<Integer> ids,boolean retry){
         write(()->{
+            for(int id:ids){
+                if(retry){
+                    pause(id,false);
+                    db.execSQL("UPDATE task SET status='' WHERE id=? AND result=0",new Object[]{id});
+                }else erase(id);
+            }
+        });
+    }
+    void remove(int id){write(()->erase(id));}
+    private void erase(int id){
             pause(id,false);
             db.execSQL("UPDATE task SET result=3,source='',folder='',title='',status='',stamp=NULL WHERE id=?",new Object[]{id});
             db.delete("cue","task=?",new String[]{""+id});
-        });
+            db.delete("completions","id=?",new String[]{""+id});
     }
     void changeLanguage(int id,int choice){
         // The old worker may still commit a segment. Invalidate it on the next admission.
@@ -179,7 +191,10 @@ final class ResumeStore {
         }
     }
     void completed(int id,Job.Item it){
-        db.execSQL("UPDATE task SET result=?,status=? WHERE id=? AND result!=3",new Object[]{it.result,it.status,id});
+        write(()->{
+            db.execSQL("UPDATE task SET result=?,status=? WHERE id=? AND result!=3",new Object[]{it.result,it.status,id});
+            db.execSQL("INSERT OR REPLACE INTO completions SELECT id,? FROM task WHERE id=? AND result IN (1,2)",new Object[]{it.sequence,id});
+        });
     }
     static final class Point {
         long samples;

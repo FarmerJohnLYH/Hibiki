@@ -31,15 +31,20 @@ final class Draft {
     }
     static synchronized void restore(Context c){
         if(Job.state!=Job.IDLE||Job.worker!=null)return;
+        if(load(c)){
+            Job.msg="上次生成的字幕还没保存。";
+            Job.state=Job.READY;
+        }
+    }
+    static synchronized boolean load(Context c){
         try(DataInputStream data=new DataInputStream(new BufferedInputStream(file(c).openRead()))){
             String name=data.readUTF();
             int size=data.readInt();
-            if(size<=0||size>(8<<20)||!name.endsWith(".srt"))return;
+            if(size<=0||size>(8<<20)||!name.endsWith(".srt"))return false;
             byte[] buf=new byte[size];
             data.readFully(buf);
             Job.name=name;Job.body=new String(buf,StandardCharsets.UTF_8);
-            Job.msg="上次生成的字幕还没保存。";
-            Job.state=Job.READY;
-        }catch(Exception ignored){}
+            return true;
+        }catch(Exception ignored){return false;}
     }
 }

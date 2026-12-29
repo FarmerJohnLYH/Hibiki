@@ -6,7 +6,10 @@ import java.util.*;
 
 final class QueuePanel extends LinearLayout {
     final MainActivity a;
-    final TextView count;
+    final TextView count,failures,empty;
+    final Button activeTab,doneTab,retryAll,clearAll;
+    private boolean completed;
+    private int lastState=-1;
     final Button parallel,add,folder;
     final ListView list;
     final ArrayList<String> rows=new ArrayList<>();
@@ -253,6 +256,7 @@ final class QueuePanel extends LinearLayout {
             boolean held=q.paused(index);
             boolean adjust=item.result==1||item.result==2;
             boolean failed=item.status.startsWith("失败");
+            status.setTextColor(failed?0xffb3261e:MainActivity.GREEN);
             String action=adjust?"调轴":failed?"重试":held?"继续":"暂停";
             pause.setText(action);
             pause.setContentDescription(action+" "+item.title);
@@ -291,6 +295,25 @@ final class QueuePanel extends LinearLayout {
         parallel=a.action(false);parallel.setTextSize(14);
         parallel.setOnClickListener(v->a.chooseLanes());
         header.addView(parallel);addView(header);
+        LinearLayout tabs=new LinearLayout(a);
+        activeTab=action("进行中");doneTab=action("已完成");
+        tabs.addView(activeTab,new LayoutParams(0,a.dp(48),1));
+        tabs.addView(doneTab,new LayoutParams(0,a.dp(48),1));
+        activeTab.setOnClickListener(v->select(false));
+        doneTab.setOnClickListener(v->select(true));
+        addView(tabs);
+        LinearLayout actions=new LinearLayout(a);actions.setGravity(Gravity.CENTER_VERTICAL);
+        failures=label(14,0xffb3261e);
+        actions.addView(failures,new LayoutParams(0,-2,1));
+        retryAll=action("全部重试");clearAll=action("全部清除");
+        clearAll.setTextColor(MainActivity.MUTED);
+        actions.addView(retryAll,new LayoutParams(a.dp(86),-1));
+        actions.addView(clearAll,new LayoutParams(a.dp(86),-1));
+        addView(actions,new LayoutParams(-1,a.dp(48)));
+        retryAll.setOnClickListener(v->bulk(shown,new ArrayList<>(ids),false,true));
+        clearAll.setOnClickListener(v->confirmClear());
+        empty=label(15,MainActivity.MUTED);empty.setGravity(Gravity.CENTER);
+        addView(empty,new LayoutParams(-1,0,1));
         list=new ListView(a);list.setOnDragListener(this::drag);list.setAdapter(adapter);list.setDividerHeight(1);
         addView(list,new LayoutParams(-1,0,1));
         LinearLayout footer=new LinearLayout(a);
@@ -300,6 +323,37 @@ final class QueuePanel extends LinearLayout {
         footer.addView(folder,new LayoutParams(a.dp(110),-1));addView(footer);
         setVisibility(GONE);
     }
+    private void select(boolean done){
+        if(dragged>=0||completed==done)return;
+        completed=done;rows.clear();ids.clear();a.refresh();list.setSelection(0);
+    }
+    private void tab(Button b,boolean selected){
+        if(b.getTag()!=null&&b.isSelected()==selected)return;
+        b.setTag(Boolean.TRUE);b.setSelected(selected);
+        b.setTextColor(selected?MainActivity.GREEN:MainActivity.MUTED);
+        b.setTypeface(selected?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
+        android.graphics.drawable.LayerDrawable line=new android.graphics.drawable.LayerDrawable(
+            new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(selected?MainActivity.GREEN:0x18000000)});
+        line.setLayerHeight(0,a.dp(selected?3:1));line.setLayerGravity(0,Gravity.BOTTOM|Gravity.FILL_HORIZONTAL);
+        b.setBackground(line);
+    }
+    private void bulk(LiveQueue<Job.Item> q,List<Integer> snapshot,boolean done,boolean retry){
+        try{
+            int n=Job.bulk(a,q,snapshot,done,retry);
+            if(n==0)a.say("任务状态已变化");
+            else if(!retry&&n<snapshot.size())a.say("已跳过状态变化或正在保存的任务");
+        }catch(RuntimeException e){a.say("操作未保存，请检查存储空间");}
+        a.refresh();
+    }
+    private void confirmClear(){
+        boolean done=completed;
+        LiveQueue<Job.Item> q=shown;
+        List<Integer> snapshot=new ArrayList<>(ids);
+        new android.app.AlertDialog.Builder(a)
+            .setTitle("清除"+snapshot.size()+"个"+(done?"已完成":"进行中")+"任务？")
+            .setMessage((done?"仅移除已完成记录。":"将停止对应任务并清除断点，正在保存的任务会跳过。")+"原文件和已保存的字幕会保留。")
+            .setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->bulk(q,snapshot,done,false)).show();
+    }
     void render(boolean visible){
         LiveQueue<Job.Item> q=Job.queue;
         if(q==null||!visible||q.visible()==0){setVisibility(GONE);return;}
@@ -307,7 +361,33 @@ final class QueuePanel extends LinearLayout {
         boolean running=Job.state==Job.RUN;
         List<Integer> order=q.order();
         int n=q.active();
-        count.setText("队列  ·  已处理 "+q.done()+" / "+q.visible());
+        int done=0,bad=0;
+        List<Integer> active=new ArrayList<>(),saved=new ArrayList<>();
+        synchronized(q){
+            for(int id:order){
+                if(q.removed(id))continue;
+                Job.Item item=q.get(id);
+                if(item.complete()){saved.add(id);done++;}
+                else{
+                    active.add(id);
+                    if(q.paused(id)&&item.status.startsWith("失败"))bad++;
+                }
+            }
+            if(shown!=q||lastState!=Job.state)completed=active.isEmpty()&&!saved.isEmpty();
+            if(completed)saved.sort((x,y)->Long.compare(q.get(y).sequence,q.get(x).sequence));
+        }
+        lastState=Job.state;
+        order=completed?saved:active;
+        count.setText("任务队列");
+        activeTab.setText("进行中 "+active.size());doneTab.setText("已完成 "+done);
+        tab(activeTab,!completed);tab(doneTab,completed);
+        failures.setText(!completed&&bad>0?bad+" 项失败":"");
+        retryAll.setVisibility(!completed&&bad>0&&running?VISIBLE:GONE);
+        clearAll.setVisibility(order.isEmpty()?GONE:VISIBLE);
+        empty.setText(completed?"暂无已完成任务":"暂无进行中的任务");
+        empty.setVisibility(order.isEmpty()?VISIBLE:GONE);
+        list.setVisibility(order.isEmpty()?GONE:VISIBLE);
+        if(dragged>=0&&(shown!=q||!order.contains(dragged)))clearDrag();
         parallel.setText((q.mode()==0?"智能 · ":"")+"并行 "+(n>q.limit()?n+" → "+q.limit():n+"/"+q.limit())+(running?" ▾":""));
         parallel.setEnabled(running&&!Job.cancelled);
         add.setVisibility(running?VISIBLE:GONE);
@@ -315,7 +395,7 @@ final class QueuePanel extends LinearLayout {
         folder.setVisibility(running&&!Job.subtitles?VISIBLE:GONE);
         folder.setEnabled(add.isEnabled());
         add.setText(a.appending?"正在添加…":Job.subtitles?"＋ 添加 SRT":"＋ 添加视频");
-        boolean changed=shown!=q||interactive!=running||rows.size()!=q.visible();
+        boolean changed=shown!=q||interactive!=running||rows.size()!=order.size();
         shown=q;interactive=running;
         if(changed){rows.clear();ids.clear();}
         int position=0;
@@ -345,6 +425,7 @@ final class QueuePanel extends LinearLayout {
             }
             position++;
         }
+        while(rows.size()>position){rows.remove(position);ids.remove(position);changed=true;}
         if(changed)adapter.notifyDataSetChanged();
     }
 }

@@ -1,6 +1,6 @@
 # 离线视频字幕
 
-[下载 1.3.3 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.3/Hibiki-1.3.3.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
+[下载 1.3.4 APK](https://github.com/FarmerJohnLYH/Hibiki/releases/download/v1.3.4/Hibiki-1.3.4.apk) · [模型文件与校验值](https://github.com/FarmerJohnLYH/Hibiki/releases/tag/v1.1.2)
 
 - 失败任务会单独暂停，其他视频继续。解决原因后点「重试」，保留已经提交的识别分段和已译字幕。单文件已有成品但写入失败时保留「另存为」。
 - 首页或队列可导入视频文件夹，递归扫描子目录，每批最多 100 个。按各自目录跳过同名 SRT 和输出重名项，处理后可再次扫描。
@@ -101,6 +101,12 @@ Linux x86_64 主机，旧新版按 ABBA 顺序各跑两次取均值。每轮新�
 - [Zipformer 英语](https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-en-2023-06-26/tree/11a70a47ec5fd969c17b8d0818681d222a147781/test_wavs) 0.wav 和 1.wav，en.raw SHA-256 为 `aa61ef512c6e0ea56aa383af36ca7af425d430bcb73e2e199933a127e99b77d3`。
 
 </details>
+
+## 1.3.4 队列管理
+
+- 「进行中」保留排队、运行、暂停和失败的任务。只有存在失败任务时才显示「全部重试」。重试从已提交的断点继续，保留整队暂停及手动暂停状态。
+- 「已完成」显示本批已保存和因同名字幕而跳过的任务，新完成的排在前面。单个视频写入失败时可直接重试或另存为。
+- 两个页签都可以「全部清除」。确认后仅移除当前页签中仍符合条件的任务，保留原视频和已保存的字幕。进行中的任务会停止并清除断点。正在写入的任务、弹窗打开后新增的任务和已转到另一页的任务会保留。
 
 ## 多视频与已有字幕
 

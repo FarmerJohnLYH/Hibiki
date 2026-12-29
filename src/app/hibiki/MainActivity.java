@@ -238,7 +238,7 @@ public final class MainActivity extends Activity {
                 case Job.IDLE:case Job.SAVED:case Job.ERROR:pick(OPEN);break;
             }
         });
-        secondary.setOnClickListener(v->{if(Job.state==Job.IDLE)pick(AUTHORIZE);else if(Job.state==Job.READY||Job.state==Job.SAVED)pick(SAVE);});
+        secondary.setOnClickListener(v->{if(Job.state==Job.IDLE)pick(AUTHORIZE);else if(Job.state==Job.READY||Job.state==Job.SAVED||Job.pendingSave())pick(SAVE);});
         setContentView(root);
         if(!Job.recover(this))Draft.restore(this);
         if(state==null)receive(getIntent());
@@ -567,7 +567,7 @@ public final class MainActivity extends Activity {
         refresh();
     }
     void pick(int kind){
-        if((busy()&&kind!=MORE&&kind!=FOLDER&&!(kind==GRANT&&appending))||((kind==OPEN||(kind>=MODEL&&kind<OUTPUT))&&Job.state==Job.READY))return;
+        if((busy()&&!(kind==SAVE&&Job.pendingSave())&&kind!=MORE&&kind!=FOLDER&&!(kind==GRANT&&appending))||((kind==OPEN||(kind>=MODEL&&kind<OUTPUT))&&Job.state==Job.READY))return;
         Intent i;
         if((kind>=MODEL&&kind<OUTPUT))i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -602,6 +602,9 @@ public final class MainActivity extends Activity {
         if(result!=RESULT_OK||data==null){
             if(kind==GRANT&&appending){clearSelection();refresh();}
             return;
+        }
+        if(kind==SAVE&&Job.pendingSave()&&data.getData()!=null){
+            Job.saveCopy(this,data.getData());refresh();return;
         }
         if(busy()&&kind!=MORE&&kind!=FOLDER&&!(kind==GRANT&&appending))return;
         if(kind==OPEN||kind==ADD||kind==MORE){
@@ -769,6 +772,8 @@ public final class MainActivity extends Activity {
             int p=Job.progress;
             LiveQueue<Job.Item> q=Job.queue;
             if(q==null){bar.setIndeterminate(p<0);if(p>=0)bar.setProgress(p);}
+            secondary.setVisibility(Job.pendingSave()?View.VISIBLE:View.GONE);
+            secondary.setText("另存为");
             primary.setEnabled(q!=null&&q.accepting()&&q.visible()>0);
             if(q!=null)synchronized(q){
                 boolean paused=q.paused();
